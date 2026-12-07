@@ -195,9 +195,9 @@ export default class Timestamp {
     await resultBuffer.mapAsync(GPUMapMode.READ);
     const times = new BigUint64Array(resultBuffer.getMappedRange());
     // WebGPU timestamp values are expressed in nanoseconds.
-    const durationMs = Number(times[1]! - times[0]!) / 1_000_000; // ms
+    const durationNs = Number(times[1]! - times[0]!); // ns
     resultBuffer.unmap();
     this.resultBuffers.push(resultBuffer);
-    return durationMs;
+    return durationNs;
   }
 }

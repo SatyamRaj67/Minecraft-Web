@@ -16,6 +16,15 @@ const COLOR_WHITE = "#d4d4d4";
 const COLOR_GREY = "#888888";
 const FONT = '13px "JetBrains Mono", "Fira Code", monospace';
 
+type TimeUnit = "ns" | "us" | "ms" | "s";
+
+const secondsPerUnit: Record<TimeUnit, number> = {
+  ns: 1e-9,
+  us: 1e-6,
+  ms: 1e-3,
+  s: 1,
+};
+
 export class DebugOverlay {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -87,30 +96,29 @@ export class DebugOverlay {
       { label: "Frame", value: `#${frameSnap.frameNumber}`, color: COLOR_GREY },
       {
         label: "FPS",
-        value: this.fpsStr(1000 / (smooth["cpuFrameMs"] ?? 0)),
-        color: this.frameColor(smooth["fps"] ?? 0),
+        value: this.fpsStr(smooth["cpuFrameMs"] ?? 0),
+        color: this.frameColor(smooth["cpuFrameMs"] ?? 0, "ms"),
       },
       {
         label: "CPU",
-        value: this.msStr(smooth["cpuFrameMs"] ?? 0),
-        color: this.frameColor(smooth["cpuFrameMs"] ?? 0),
+        value: this.frameStr(smooth["cpuFrameMs"] ?? 0, "ms", "ms"),
+        color: this.frameColor(smooth["cpuFrameMs"] ?? 0, "ms"),
       },
       {
         label: "GPU",
-        value: this.msStr(FrameStats.getSmooth(FrameStats.KEY.GPU_FRAME_MS)),
-        color: this.frameColor(
-          FrameStats.getSmooth(FrameStats.KEY.GPU_FRAME_MS),
-        ),
+        value: this.frameStr(smooth["gpuFrameNs"] ?? 0, "ns"),
+        color: this.frameColor(smooth["gpuFrameNs"] ?? 0, "ns"),
       },
       {
         label: "Total",
-        value: this.msStr(
-          (smooth["cpuFrameMs"] ?? 0) +
-            FrameStats.getSmooth(FrameStats.KEY.GPU_FRAME_MS),
+        value: this.frameStr(
+          (smooth["cpuFrameMs"] ?? 0) + (smooth["gpuFrameNs"] ?? 0) / 1_000_000, // ms
+          "ms",
+          "ms",
         ),
         color: this.frameColor(
-          (smooth["cpuFrameMs"] ?? 0) +
-            FrameStats.getSmooth(FrameStats.KEY.GPU_FRAME_MS),
+          (smooth["cpuFrameMs"] ?? 0) + (smooth["gpuFrameNs"] ?? 0) / 1_000_000, // ms
+          "ms",
         ),
       },
       { label: "Triangles", value: this.kStr(smooth["triangles"] ?? 0) },
@@ -166,10 +174,6 @@ export class DebugOverlay {
     this.canvas.remove();
   }
 
-  private msStr(ms: number): string {
-    return ms.toFixed(2) + "ms";
-  }
-
   private kStr(n: number): string {
     if (n >= 1_000_100) return (n / 1_000_000).toFixed(1) + "M";
     if (n >= 1_000) return (n / 1_000).toFixed(1) + "k";
@@ -180,11 +184,42 @@ export class DebugOverlay {
     return (bytes / 1024 / 1024).toFixed(1) + "MB";
   }
 
-  private fpsStr(fps: number): string {
-    return fps.toFixed(1) + " FPS";
+  private fpsStr(frameMs: number): string {
+    return frameMs > 0 ? `${(1_000 / frameMs).toFixed(1)} FPS` : "N/A";
   }
 
-  private frameColor(ms: number): string {
+  private frameStr(
+    value: number,
+    inputUnit: TimeUnit = "ms",
+    outputUnit?: TimeUnit,
+  ): string {
+    const seconds = value * secondsPerUnit[inputUnit];
+
+    if (outputUnit) {
+      const convertedValue = seconds / secondsPerUnit[outputUnit];
+      return `${convertedValue.toFixed(2)} ${outputUnit}`;
+    }
+
+    if (Math.abs(seconds) >= 1) {
+      return `${seconds.toFixed(2)} s`;
+    }
+
+    const milliseconds = seconds * 1_000;
+    if (Math.abs(milliseconds) >= 1) {
+      return `${milliseconds.toFixed(2)} ms`;
+    }
+
+    const microseconds = seconds * 1_000_000;
+    if (Math.abs(microseconds) >= 1) {
+      return `${microseconds.toFixed(2)} us`;
+    }
+
+    return `${(seconds * 1_000_000_000).toFixed(2)} ns`;
+  }
+
+  private frameColor(value: number, inputUnit: TimeUnit = "ms"): string {
+    const ms = value * secondsPerUnit[inputUnit] * 1_000; // convert to ms
+
     if (ms < FRAME_MS_GREEN) return COLOR_GREEN;
     if (ms < FRAME_MS_YELLOW) return COLOR_YELLOW;
     return COLOR_RED;

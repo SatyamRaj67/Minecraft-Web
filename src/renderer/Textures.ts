@@ -1,10 +1,26 @@
+/**
+ * Textures.ts
+ *
+ * This file contains the Textures class, which is responsible for loading and managing textures in the WebGPU context.
+ * It provides methods to create GPU textures from image URLs and handles the necessary GPU operations.
+ */
 export class Textures {
   private device: GPUDevice;
 
+  /**
+   * Initializes the Textures class with the provided GPU device.
+   * @param device GPUDevice
+   */
   constructor(device: GPUDevice) {
     this.device = device;
   }
 
+  /**
+   * Creates a GPU texture from an image URL.
+   * @param url The URL of the image to create the texture from.
+   * @param format The format of the texture. If not provided, it defaults to "rgba8unorm".
+   * @returns A Promise resolving to the created GPUTexture.
+   */
   async createTexture(
     url: string,
     format?: GPUTextureFormat,

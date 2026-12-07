@@ -3,7 +3,7 @@ const EMA_ALPHA = 0.1;
 enum MetricKey {
   FRAME_MS = "frameMs",
   CPU_FRAME_MS = "cpuFrameMs",
-  GPU_FRAME_MS = "gpuFrameMs",
+  GPU_FRAME_NS = "gpuFrameNs",
   TRIANGLES = "triangles",
   VRAM_BYTES = "vramBytes",
   JS_HEAP_BYTES = "jsHeapBytes",
@@ -28,7 +28,7 @@ export class FrameStats {
 
   private static readonly COUNTERS: readonly MetricName[] = [
     MetricKey.CPU_FRAME_MS,
-    MetricKey.GPU_FRAME_MS,
+    MetricKey.GPU_FRAME_NS,
     MetricKey.TRIANGLES,
     MetricKey.GC_PAUSES,
   ];

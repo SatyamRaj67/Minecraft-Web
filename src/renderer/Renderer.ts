@@ -186,7 +186,7 @@ export class Renderer {
     this.timestamp
       .getResult()
       .then((gpuTime) => {
-        FrameStats.set(FrameStats.KEY.GPU_FRAME_MS, gpuTime);
+        FrameStats.set(FrameStats.KEY.GPU_FRAME_NS, gpuTime);
       })
       .catch((error: unknown) => {
         Logger.warn("Renderer: GPU timestamp readback failed", { error });
