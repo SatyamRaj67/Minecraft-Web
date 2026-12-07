@@ -76,9 +76,20 @@ export class Renderer {
     });
 
     // === Buffers ===
+    /**
+     * Vertex data provided to the buffer.
+     * - Format: {x, y, z, u, v}
+     */
+    // ! Please change the format in `World/Generator.ts` if you change this format
     const vertices = new Float32Array([
       0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1,
     ]);
+    /**
+     * Index data provided to the buffer.
+     * - Format: {i0, i1, i2, i3, i4, i5}
+     * - Each index corresponds to a vertex in the vertices array.
+     * - The indices define two triangles that form a quad.
+     */
     const indices = new Uint16Array([0, 1, 2, 1, 2, 3]);
 
     this.vertexBuffer = this.device.createBuffer({
@@ -103,7 +114,7 @@ export class Renderer {
     });
 
     this.texture = await this.textures.createTexture(
-      `${import.meta.env.BASE_URL}assets/grass_block_side.png`,
+      `${import.meta.env.BASE_URL}assets/deepslate.png`,
     );
 
     // === Bind Groups ===
