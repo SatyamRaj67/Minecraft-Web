@@ -8,12 +8,18 @@ struct GlobalUniforms {
 @group(0) @binding(0)
 var<uniform> uGlobals: GlobalUniforms;
 
-// --- GROUP 1: Texture Bindings ---
-@group(1) @binding(0)
+// --- GROUP 1: Application-defined Shared State ---
+
+// --- GROUP 2:  Lighting and Other Scene Invariants ---
+
+// --- GROUP 3: Material Bindings ---
+@group(3) @binding(0)
 var ourSample: sampler;
-@group(1) @binding(1)
+@group(3) @binding(1)
 var ourTexture: texture_2d<f32>;
 
+// 32 Bits - 5X, 5Y, 5Z, 7T, 5Lx, 5Lz
+// Lx and Lz will be used for greedy meshing, but for now we will just use them as padding to make the vertex size 32 bits
 struct VertIn {
     @location(0) position: vec3<f32>,
     @location(1) texcoord: vec2<f32>,

@@ -78,11 +78,14 @@ export class Renderer {
     // === Buffers ===
     /**
      * Vertex data provided to the buffer.
-     * - Format: {x, y, z, u, v}
+     * - Format: {x, y, z, t}
      */
-    // ! Please change the format in `World/Generator.ts` if you change this format
+    // ! Please change the format in `World/Mesher.ts` if you change this format
     const vertices = new Float32Array([
-      0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1,
+      0, 0, 0, 0, 0, 
+      1, 0, 0, 1, 0, 
+      0, 1, 0, 0, 1, 
+      1, 1, 0, 1, 1,
     ]);
     /**
      * Index data provided to the buffer.
@@ -125,7 +128,7 @@ export class Renderer {
     });
     this.textureBindGroup = this.device.createBindGroup({
       label: "Texture Bind Group",
-      layout: this.pipeline.getBindGroupLayout(1),
+      layout: this.pipeline.getBindGroupLayout(3),
       entries: [
         {
           binding: 0,
@@ -185,7 +188,7 @@ export class Renderer {
 
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.globalsBindGroup);
-    pass.setBindGroup(1, this.textureBindGroup);
+    pass.setBindGroup(3, this.textureBindGroup);
     pass.setVertexBuffer(0, this.vertexBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
     pass.drawIndexed(this.indexCount);
