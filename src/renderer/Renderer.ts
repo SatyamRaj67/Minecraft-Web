@@ -5,6 +5,7 @@ import commonModuleWGSL from "./shaders/common.wgsl?raw";
 import { mat4 } from "wgpu-matrix";
 import Timestamp from "./Timestamp";
 import { Textures } from "./Textures";
+import type { MeshData } from "../core/world/Mesher";
 
 export class Renderer {
   private width: number = 1;
@@ -205,6 +206,24 @@ export class Renderer {
       .catch((error: unknown) => {
         Logger.warn("Renderer: GPU timestamp readback failed", { error });
       });
+  }
+
+  setMesh(meshData: MeshData): void{
+    this.vertexBuffer = this.device.createBuffer({
+      label: "Vertex Buffer",
+      size: meshData.vertices.byteLength,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    });
+    this.device.queue.writeBuffer(this.vertexBuffer, 0, meshData.vertices);
+
+    this.indexBuffer = this.device.createBuffer({
+      label: "Index Buffer",
+      size: meshData.indices.byteLength,
+      usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
+    });
+    this.device.queue.writeBuffer(this.indexBuffer, 0, meshData.indices);
+
+    this.indexCount = meshData.indexCount;
   }
 
   destroy(): void {

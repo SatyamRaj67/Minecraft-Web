@@ -6,6 +6,8 @@ import { GPUContext } from "../gpu/gpuContext";
 import { Renderer } from "../renderer/Renderer";
 import { InputManager } from "./input/InputManager";
 import { Player } from "./player/Player";
+import { World } from "./world/World";
+import { mesh } from "./world/Mesher";
 
 export interface EngineConfig {
   canvas: HTMLCanvasElement;
@@ -22,6 +24,8 @@ export class Engine {
 
   private debugOverlay!: DebugOverlay;
 
+  private world!: World;
+
   private renderer!: Renderer;
 
   async init(config: EngineConfig): Promise<void> {
@@ -36,6 +40,8 @@ export class Engine {
     this.inputManager = new InputManager(config.canvas);
     this.player = new Player(this.inputManager);
 
+    this.world = new World();
+
     // ===  Renderer ===
     this.renderer = new Renderer(
       gpu.device,
@@ -44,6 +50,9 @@ export class Engine {
       this.player,
     );
     await this.renderer.init(config.canvas.width, config.canvas.height);
+
+    const meshData = mesh(this.world.getBlockCoords());
+    this.renderer.setMesh(meshData);
 
     // === Debug Overlay ===
     this.debugOverlay = new DebugOverlay(
