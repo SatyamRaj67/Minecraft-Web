@@ -1,6 +1,8 @@
 import { mat4 } from "wgpu-matrix";
 import type { InputManager } from "../input/InputManager";
 
+const EYE_HEIGHT = 1.6; // Player's eye height in meters
+
 const MOVE_SPEED = 5;
 const MOUSE_SENSITIVITY = 0.15;
 const MAX_PITCH = 89;
@@ -14,7 +16,6 @@ export class Player {
   rotation: [number, number];
 
   private inputManager: InputManager;
-  private jumpWasHeld = false;
 
   constructor(inputManager: InputManager) {
     this.position = [0, 0, 0];
@@ -33,17 +34,20 @@ export class Player {
       Math.min(MAX_PITCH, this.rotation[1]),
     );
 
+    if (this.rotation[0] < 0) this.rotation[0] += 360;
+    if (this.rotation[0] >= 360) this.rotation[0] -= 360;
+
     if (this.inputManager.isHeld("Key:KeyA")) this.velocity[0] -= 1;
     if (this.inputManager.isHeld("Key:KeyD")) this.velocity[0] += 1;
     if (this.inputManager.isHeld("Key:KeyW")) this.velocity[2] -= 1;
     if (this.inputManager.isHeld("Key:KeyS")) this.velocity[2] += 1;
 
     const jumpHeld = this.inputManager.isHeld("Key:Space");
+
     const isGrounded = this.position[1] <= 0;
-    if (jumpHeld && !this.jumpWasHeld && isGrounded) {
+    if (jumpHeld && isGrounded) {
       this.velocity[1] = JUMP_VELOCITY;
     }
-    this.jumpWasHeld = jumpHeld;
 
     const length = Math.hypot(this.velocity[0], this.velocity[2]);
     if (length > 0) {
@@ -85,7 +89,7 @@ export class Player {
 
     mat4.translate(
       cameraMatrix,
-      [-this.position[0], -this.position[1], -this.position[2]],
+      [-this.position[0], -this.position[1] - EYE_HEIGHT, -this.position[2]],
       cameraMatrix,
     );
 

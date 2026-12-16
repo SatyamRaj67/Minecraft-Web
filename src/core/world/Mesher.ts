@@ -1,4 +1,5 @@
 import { assert } from "../../debug/Assert";
+import type { World } from "./World";
 
 type Vec3 = readonly [number, number, number];
 type Vec2 = readonly [number, number];
@@ -51,7 +52,9 @@ function createMeshData(vertices: number[], indices: number[]): MeshData {
  * Takes coordinates in [x0, y0, z0, x1, y1, z1, ...] format.
  * Generates all six faces for every coordinate, without hiding shared faces.
  */
-export function mesh(coords: ArrayLike<number>): MeshData {
+export function mesh(world: World): MeshData {
+  const coords = world.getBlockCoords();
+
   assert(
     coords.length % 3 === 0,
     "Coordinates array length must be a multiple of 3.",
@@ -60,12 +63,12 @@ export function mesh(coords: ArrayLike<number>): MeshData {
   const vertices: number[] = [];
   const indices: number[] = [];
 
-  meshFront(coords, vertices, indices);
-  meshUp(coords, vertices, indices);
-  meshLeft(coords, vertices, indices);
-  meshRight(coords, vertices, indices);
-  meshBottom(coords, vertices, indices);
-  meshBack(coords, vertices, indices);
+  meshFront(coords, world, vertices, indices);
+  meshUp(coords, world, vertices, indices);
+  meshLeft(coords, world, vertices, indices);
+  meshRight(coords, world, vertices, indices);
+  meshBottom(coords, world, vertices, indices);
+  meshBack(coords, world, vertices, indices);
 
   return createMeshData(vertices, indices);
 }
@@ -73,6 +76,7 @@ export function mesh(coords: ArrayLike<number>): MeshData {
 /** Generates the front (+Z) face for every block coordinate. */
 function meshFront(
   coords: ArrayLike<number>,
+  world: World,
   vertices: number[],
   indices: number[],
 ): void {
@@ -80,6 +84,8 @@ function meshFront(
     const x = coords[i]!;
     const y = coords[i + 1]!;
     const z = coords[i + 2]!;
+
+    if (world.hasBlock(x, y, z + 1)) continue;
 
     addQuad(vertices, indices, [
       [x, y, z + 1],
@@ -93,6 +99,7 @@ function meshFront(
 /** Generates the up (+Y) face for every block coordinate. */
 function meshUp(
   coords: ArrayLike<number>,
+  world: World,
   vertices: number[],
   indices: number[],
 ): void {
@@ -100,6 +107,8 @@ function meshUp(
     const x = coords[i]!;
     const y = coords[i + 1]!;
     const z = coords[i + 2]!;
+
+    if (world.hasBlock(x, y + 1, z)) continue;
 
     addQuad(vertices, indices, [
       [x, y + 1, z],
@@ -113,6 +122,7 @@ function meshUp(
 /** Generates the left (-X) face for every block coordinate. */
 function meshLeft(
   coords: ArrayLike<number>,
+  world: World,
   vertices: number[],
   indices: number[],
 ): void {
@@ -120,6 +130,8 @@ function meshLeft(
     const x = coords[i]!;
     const y = coords[i + 1]!;
     const z = coords[i + 2]!;
+
+    if (world.hasBlock(x - 1, y, z)) continue;
 
     addQuad(vertices, indices, [
       [x, y, z],
@@ -133,6 +145,7 @@ function meshLeft(
 /** Generates the right (+X) face for every block coordinate. */
 function meshRight(
   coords: ArrayLike<number>,
+  world: World,
   vertices: number[],
   indices: number[],
 ): void {
@@ -140,6 +153,8 @@ function meshRight(
     const x = coords[i]!;
     const y = coords[i + 1]!;
     const z = coords[i + 2]!;
+
+    if (world.hasBlock(x + 1, y, z)) continue;
 
     addQuad(vertices, indices, [
       [x + 1, y, z],
@@ -153,6 +168,7 @@ function meshRight(
 /** Generates the bottom (-Y) face for every block coordinate. */
 function meshBottom(
   coords: ArrayLike<number>,
+  world: World,
   vertices: number[],
   indices: number[],
 ): void {
@@ -160,6 +176,8 @@ function meshBottom(
     const x = coords[i]!;
     const y = coords[i + 1]!;
     const z = coords[i + 2]!;
+
+    if (world.hasBlock(x, y - 1, z)) continue;
 
     addQuad(vertices, indices, [
       [x, y, z],
@@ -173,6 +191,7 @@ function meshBottom(
 /** Generates the back (-Z) face for every block coordinate. */
 function meshBack(
   coords: ArrayLike<number>,
+  world: World,
   vertices: number[],
   indices: number[],
 ): void {
@@ -180,6 +199,8 @@ function meshBack(
     const x = coords[i]!;
     const y = coords[i + 1]!;
     const z = coords[i + 2]!;
+
+    if (world.hasBlock(x, y, z - 1)) continue;
 
     addQuad(vertices, indices, [
       [x, y, z],

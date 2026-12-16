@@ -17,6 +17,16 @@ if (!canvas) {
 canvas.width = window.innerWidth * devicePixelRatio;
 canvas.height = window.innerHeight * devicePixelRatio;
 
+const aside = document.querySelector("aside") as HTMLElement | null;
+if (!aside) {
+  document.getElementById("error-section")!.classList.add("active");
+  const errorMsg = document.querySelector(".error-msg");
+  if (errorMsg) {
+    errorMsg.innerHTML = "<b>Aside</b> was not found in the DOM";
+  }
+  Logger.fatal("Missing #aside in DOM");
+}
+
 // === ENGINE ===
 const engine = new Engine();
 
@@ -29,6 +39,7 @@ if (__DEV__) {
 engine
   .init({
     canvas,
+    aside,
     powerPreference: "high-performance",
   })
   .then(() => {

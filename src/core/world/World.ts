@@ -1,7 +1,66 @@
-export class World {
-  private blockCoords = new Int32Array([0, 1, 0, 0, 0, 0, 0, -1, 0]);
+// ! This class will soon be converted into Chunk
 
-  getBlockCoords(): Int32Array {
+export class World {
+  // === Chunk Related Data ===
+  private readonly chunkL = 12;
+  private blockCoords: Int16Array;
+  private blockSet = new Set<string>();
+
+  // === Debug Handles ===
+  private startTimestamp: number;
+  private chunkGenTime: number = 0;
+
+  constructor() {
+    this.startTimestamp = performance.now();
+    this.blockCoords = this.generateFakeWorld(-1, 0);
+    this.chunkGenTime = performance.now() - this.startTimestamp;
+
+    for (let i = 0; i < this.blockCoords.length; i += 3) {
+      this.blockSet.add(
+        this.key(
+          this.blockCoords[i]!,
+          this.blockCoords[i + 1]!,
+          this.blockCoords[i + 2]!,
+        ),
+      );
+    }
+  }
+
+  getBlockCoords(): Int16Array {
     return this.blockCoords;
+  }
+
+  hasBlock(x: number, y: number, z: number): boolean {
+    return this.blockSet.has(this.key(x, y, z));
+  }
+
+  // === Debug ===
+  worldSnapshot() {
+    return {
+      chunkGenTime: this.chunkGenTime,
+    };
+  }
+
+  // === Private Helper ===
+  private key(x: number, y: number, z: number): string {
+    return `${x}, ${y}, ${z}`;
+  }
+
+  private generateFakeWorld(hStart: number, hEnd: number): Int16Array {
+    const totalBlocks = this.chunkL * (hEnd - hStart) * this.chunkL * 4;
+    const coords = new Int16Array(totalBlocks * 3);
+
+    let offset = 0;
+    for (let x = -this.chunkL; x < this.chunkL; x++) {
+      for (let y = hStart; y < hEnd; y++) {
+        for (let z = -this.chunkL; z < this.chunkL; z++) {
+          coords[offset++] = x;
+          coords[offset++] = y;
+          coords[offset++] = z;
+        }
+      }
+    }
+
+    return coords;
   }
 }

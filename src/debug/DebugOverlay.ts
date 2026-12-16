@@ -3,10 +3,11 @@ import { assert } from "./Assert";
 import { FrameStats } from "./stats/FrameStats";
 import { Logger } from "./Logger";
 import type { Player } from "../core/player/Player";
+import type { World } from "../core/world/World";
 
 const FRAME_MS_GREEN = 10; // < 10ms: good
-const FRAME_MS_YELLOW = 14; // < 14ms: acceptable
-//  >14ms: red (approaching over 16.6ms budget)
+const FRAME_MS_YELLOW = 16; // < 16ms: acceptable
+//  >16ms: red (approaching over 16.6ms budget)
 
 const PANEL_BG = "#1e1e1edd";
 const COLOR_GREEN = "#90be6d";
@@ -32,15 +33,20 @@ export class DebugOverlay {
 
   private inputManager: InputManager;
   private player: Player;
+  private world: World;
 
   constructor(
     parentElement: HTMLElement,
     inputManager: InputManager,
     player: Player,
+    world: World,
   ) {
     this.canvas = document.createElement("canvas");
     this.canvas.style.zIndex = "10000";
     this.canvas.style.pointerEvents = "none";
+    this.canvas.style.position = "absolute";
+    this.canvas.style.top = "0";
+    this.canvas.style.left = "0";
     parentElement.appendChild(this.canvas);
 
     const ctx = this.canvas.getContext("2d");
@@ -51,6 +57,7 @@ export class DebugOverlay {
 
     this.inputManager = inputManager;
     this.player = player;
+    this.world = world;
 
     Logger.info("DebugOverlay: initialized (press F3 to toggle)");
   }
@@ -72,7 +79,8 @@ export class DebugOverlay {
     this.canvas.height = height;
   }
 
-  render(): void {
+  update(): void {
+    if (this.inputManager.wasPressed("Key:F3")) this.toggle();
     if (!this.visible) return;
 
     const ctx = this.ctx;
@@ -87,6 +95,9 @@ export class DebugOverlay {
 
     // === Player Snapshot ===
     const playerSnap = this.player.PlayerSnap;
+
+    // === World Snapshot ===
+    const worldSnap = this.world.worldSnapshot();
 
     // === Canvas Rendering ===
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -143,6 +154,10 @@ export class DebugOverlay {
           inputSnap.held.length > 0
             ? Array.from(inputSnap.held).join(", ")
             : "None",
+      },
+      {
+        label: "ChunkGen",
+        value: worldSnap.chunkGenTime.toFixed(2) + " ms",
       },
     ];
 

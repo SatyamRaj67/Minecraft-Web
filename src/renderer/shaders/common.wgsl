@@ -4,11 +4,27 @@ struct GlobalUniforms {
     projectionMatrix: mat4x4<f32>,
 }
 
+// === Debug Modes to look for ===
+// default: Color View
+// 1u: Depth View
+// 2u: Wireframe View
+// 3u: AO View
+// 4u: UV View
+
+struct DebugUniforms {
+    mode: u32,
+    near: f32,
+    far: f32,
+    _pad: f32,
+}
+
 // --- GROUP 0: Core Per-draw Engine State---
 @group(0) @binding(0)
 var<uniform> uGlobals: GlobalUniforms;
 
 // --- GROUP 1: Application-defined Shared State ---
+@group(1) @binding(0)
+var<uniform> uDebug: DebugUniforms;
 
 // --- GROUP 2:  Lighting and Other Scene Invariants ---
 
@@ -18,8 +34,14 @@ var ourSample: sampler;
 @group(3) @binding(1)
 var ourTexture: texture_2d<f32>;
 
+fn linearizeDepth(z: f32, near: f32, far: f32) -> f32 {
+    let dist = (near * far) / (far - z * (far - near));
+    return clamp(dist / far, 0.0, 1.0);
+}
+
 // 32 Bits - 5X, 5Y, 5Z, 7T, 5Lx, 5Lz
-// Lx and Lz will be used for greedy meshing, but for now we will just use them as padding to make the vertex size 32 bits
+// ! NOT IMPLEMENTED YET!!
+// Lx and Lz will be used for binary greedy meshing, but for now we will just use them as padding to make the vertex size 32 bits
 struct VertIn {
     @location(0) position: vec3<f32>,
     @location(1) texcoord: vec2<f32>,
@@ -53,6 +75,20 @@ struct FragOut {
 @fragment
 fn fs_main(input: FragIn) -> FragOut {
     var output: FragOut;
-    output.color = textureSample(ourTexture, ourSample, input.texcoord);
+
+    switch uDebug.mode {
+        case 1u {
+            let d = linearizeDepth(input.position.z, uDebug.near, uDebug.far);
+            output.color = vec4f(vec3f(1.0 - d), 1.0);
+        }
+        case 2u {
+            let edge = 0.04;
+            let isBorder =
+                input.texcoord.x < edge || input.texcoord.x > 1.0 - edge || input.texcoord.y < edge
+                || input.texcoord.y > 1.0 - edge;
+            output.color = vec4f(vec3f(select(0.0, 1.0, isBorder)), 1.0);
+        }
+        default { output.color = textureSample(ourTexture, ourSample, input.texcoord); }
+    }
     return output;
 }

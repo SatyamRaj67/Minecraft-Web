@@ -6,6 +6,7 @@ export type ControlId = string;
  */
 export class InputManager {
   private held: Set<string> = new Set();
+  private justPressed: Set<string> = new Set();
 
   private readonly rawMouseDelta: { x: number; y: number } = { x: 0, y: 0 };
 
@@ -50,6 +51,11 @@ export class InputManager {
     return delta;
   }
 
+  /**  */
+  endFrame(): void {
+    this.justPressed.clear();
+  }
+
   /**
    * Detaches the event listeners from the window and releases the Pointer Lock API.
    */
@@ -65,6 +71,15 @@ export class InputManager {
    */
   isHeld(controlId: ControlId): boolean {
     return this.held.has(controlId);
+  }
+
+  /**
+   * One time trigger for a control.
+   * @param controlId ControlId
+   * @returns boolean
+   */
+  wasPressed(controlId: ControlId): boolean {
+    return this.justPressed.has(controlId);
   }
 
   //   === Debug ===
@@ -94,6 +109,9 @@ export class InputManager {
       "keydown",
       (e) => {
         e.preventDefault();
+        if (!e.repeat) {
+          this.justPressed.add(`Key:${e.code}`);
+        }
         this.press(`Key:${e.code}`);
       },
       { signal },
@@ -112,6 +130,7 @@ export class InputManager {
     window.addEventListener(
       "mousedown",
       (e) => {
+        this.justPressed.add(`Mouse:${e.button}`);
         this.press(`Mouse:${e.button}`);
       },
       { signal },
@@ -142,6 +161,7 @@ export class InputManager {
       "blur",
       () => {
         this.held.clear();
+        this.justPressed.clear();
       },
       { signal },
     );

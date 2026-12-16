@@ -1,5 +1,5 @@
 :root {
-  --background: #1e1e1e;
+  --background: #010101;
   --foreground: #d4d4d4;
 
   --red: #f94144;
@@ -8,6 +8,8 @@
   --green: #90be6d;
   --blue: #43aa8b;
   --indigo: #577590;
+
+  --aside-width: 200px;
 }
 
 * {
@@ -25,14 +27,6 @@ body {
   overflow: hidden;
 }
 
-canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-}
-
 section {
   position: absolute;
   width: 100vw;
@@ -41,6 +35,79 @@ section {
   justify-content: center;
   align-items: center;
   flex-direction: column;
+}
+
+ul {
+  list-style: none;
+}
+
+/* === GAME SECTION === */
+canvas {
+  height: 100%;
+  width: calc(100% - var(--aside-width));
+}
+
+canvas#game-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  image-rendering: crisp-edges;
+}
+
+aside {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--aside-width);
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  border-left: 1px solid var(--foreground);
+}
+
+aside h1 {
+  padding-top: 0.5em;
+  font-size: 1rem;
+  text-transform: uppercase;
+}
+
+aside ul {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 1rem;
+  overflow-y: auto;
+}
+
+aside ul li {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+}
+
+aside ul li label {
+  width: 100%;
+  padding: 0.25rem;
+  text-align: center;
+  text-transform: uppercase;
+  font-weight: 400;
+  border-top: 1px solid var(--foreground);
+  border-bottom: 1px solid var(--foreground);
+}
+
+aside ul li canvas {
+  width: 100%;
+  height: 100%;
+  image-rendering: crisp-edges;
 }
 
 /* === ERROR SECTION === */

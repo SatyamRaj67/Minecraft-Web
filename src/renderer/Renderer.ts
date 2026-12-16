@@ -6,6 +6,8 @@ import { mat4 } from "wgpu-matrix";
 import Timestamp from "./Timestamp";
 import { Textures } from "./Textures";
 import type { MeshData } from "../core/world/Mesher";
+import { GPU_DEPTH_FORMAT } from "../gpu/gpuLimits";
+import type { Aside } from "../debug/Aside";
 
 export class Renderer {
   private width: number = 1;
@@ -14,8 +16,12 @@ export class Renderer {
   private pipeline!: GPURenderPipeline;
   private globalsBuffer!: GPUBuffer;
   private globalsBindGroup!: GPUBindGroup;
+  private depthTexture!: GPUTexture;
   private textureBindGroup!: GPUBindGroup;
   private texture!: GPUTexture;
+  private debugBuffers = new Map<number, GPUBuffer>();
+  private debugBindGroups = new Map<number, GPUBindGroup>();
+  private previewDepthTexture!: GPUTexture;
 
   private vertexBuffer!: GPUBuffer;
   private indexBuffer!: GPUBuffer;
@@ -28,9 +34,11 @@ export class Renderer {
     private context: GPUCanvasContext,
     private format: GPUTextureFormat,
     private player: Player,
+    private aside: Aside,
   ) {
     this.player = player;
     this.textures = new Textures(device);
+    this.aside = aside;
   }
 
   private textures: Textures;
@@ -73,44 +81,16 @@ export class Renderer {
       },
       primitive: {
         topology: "triangle-list",
+        // cullMode: "back",
+      },
+      depthStencil: {
+        format: GPU_DEPTH_FORMAT,
+        depthWriteEnabled: true,
+        depthCompare: "less",
       },
     });
 
     // === Buffers ===
-    /**
-     * Vertex data provided to the buffer.
-     * - Format: {x, y, z, t}
-     */
-    // ! Please change the format in `World/Mesher.ts` if you change this format
-    const vertices = new Float32Array([
-      0, 0, 0, 0, 0, 
-      1, 0, 0, 1, 0, 
-      0, 1, 0, 0, 1, 
-      1, 1, 0, 1, 1,
-    ]);
-    /**
-     * Index data provided to the buffer.
-     * - Format: {i0, i1, i2, i3, i4, i5}
-     * - Each index corresponds to a vertex in the vertices array.
-     * - The indices define two triangles that form a quad.
-     */
-    const indices = new Uint16Array([0, 1, 2, 1, 2, 3]);
-
-    this.vertexBuffer = this.device.createBuffer({
-      label: "Vertices Buffer",
-      size: vertices.byteLength,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    });
-    this.device.queue.writeBuffer(this.vertexBuffer, 0, vertices);
-
-    this.indexBuffer = this.device.createBuffer({
-      label: "Indices Buffer",
-      size: indices.byteLength,
-      usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-    });
-    this.device.queue.writeBuffer(this.indexBuffer, 0, indices);
-    this.indexCount = indices.length;
-
     this.globalsBuffer = this.device.createBuffer({
       label: "Global MVP Uniforms",
       size: 3 * 16 * Float32Array.BYTES_PER_ELEMENT,
@@ -127,6 +107,12 @@ export class Renderer {
       layout: this.pipeline.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.globalsBuffer } }],
     });
+    this.depthTexture = this.device.createTexture({
+      label: "Depth Texture",
+      size: [width, height],
+      format: GPU_DEPTH_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
     this.textureBindGroup = this.device.createBindGroup({
       label: "Texture Bind Group",
       layout: this.pipeline.getBindGroupLayout(3),
@@ -142,6 +128,46 @@ export class Renderer {
       ],
     });
 
+    // === Debug ===
+    const debugLayout = this.pipeline.getBindGroupLayout(1);
+
+    for (const mode of this.aside.allModes) {
+      //       struct DebugUniforms {
+      //     mode: u32,
+      //     near: f32,
+      //     far: f32,
+      //     _pad: f32,
+      // }
+      const data = new ArrayBuffer(4 * 4);
+      new Uint32Array(data, 0, 1)[0] = mode; // mode
+      new Float32Array(data, 4, 2)[0] = 0.1; // near
+      new Float32Array(data, 8, 1)[0] = 100; // far
+      new Float32Array(data, 12, 1)[0] = 0; // _pad
+
+      const buffer = this.device.createBuffer({
+        label: `DebugUniform_${mode}`,
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      this.device.queue.writeBuffer(buffer, 0, data);
+
+      const bindGroup = this.device.createBindGroup({
+        label: `DebugBindGroup_${mode}`,
+        layout: debugLayout,
+        entries: [{ binding: 0, resource: { buffer } }],
+      });
+
+      this.debugBuffers.set(mode, buffer);
+      this.debugBindGroups.set(mode, bindGroup);
+    }
+
+    this.previewDepthTexture = this.device.createTexture({
+      label: "Preview Depth Texture",
+      size: [this.aside.PREVIEW_W, this.aside.PREVIEW_H],
+      format: GPU_DEPTH_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+
     // === Timestamp ===
     this.timestamp = new Timestamp(this.device);
 
@@ -151,14 +177,15 @@ export class Renderer {
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;
+    this.updateDepthTexture(width, height);
   }
 
   update(): void {
-    const modelMatrix = mat4.translation([0, 0, -3]);
+    const modelMatrix = mat4.translation([0, 0, 0]);
 
     const viewMatrix = this.player.getCameraMatrix();
     const projectionMatrix = mat4.perspective(
-      (60 * Math.PI) / 180,
+      (90 * Math.PI) / 180,
       this.width / this.height,
       0.1,
       100,
@@ -174,26 +201,55 @@ export class Renderer {
       label: `Frame_${FrameStats.frameNumber}`,
     });
 
+    const colorTexture = this.context.getCurrentTexture();
+    const depthTexture = this.updateDepthTexture(
+      colorTexture.width,
+      colorTexture.height,
+    );
+
     const renderPassDescriptor: GPURenderPassDescriptor = {
       label: "Main RenderPass",
       colorAttachments: [
         {
-          view: this.context.getCurrentTexture().createView(),
+          view: colorTexture.createView(),
           loadOp: "clear",
           storeOp: "store",
         },
       ],
+      depthStencilAttachment: {
+        view: depthTexture.createView(),
+        depthClearValue: 1.0,
+        depthLoadOp: "clear",
+        depthStoreOp: "store",
+      },
     };
 
     const pass = this.timestamp.beginRenderPass(encoder, renderPassDescriptor);
-
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.globalsBindGroup);
-    pass.setBindGroup(3, this.textureBindGroup);
-    pass.setVertexBuffer(0, this.vertexBuffer);
-    pass.setIndexBuffer(this.indexBuffer, "uint16");
-    pass.drawIndexed(this.indexCount);
+    this.drawMesh(pass, this.aside.activeMode);
     pass.end();
+
+    if (this.aside.isActive) {
+      for (const slot of this.aside.previewSlots) {
+        const previewPass = encoder.beginRenderPass({
+          label: `Preview RenderPass (Mode ${slot.mode})`,
+          colorAttachments: [
+            {
+              view: slot.ctx.getCurrentTexture().createView(),
+              loadOp: "clear",
+              storeOp: "store",
+            },
+          ],
+          depthStencilAttachment: {
+            view: this.previewDepthTexture.createView(),
+            depthClearValue: 1.0,
+            depthLoadOp: "clear",
+            depthStoreOp: "store",
+          },
+        });
+        this.drawMesh(previewPass, slot.mode);
+        previewPass.end();
+      }
+    }
 
     const commandBuffer = encoder.finish();
     this.device.queue.submit([commandBuffer]);
@@ -208,7 +264,25 @@ export class Renderer {
       });
   }
 
-  setMesh(meshData: MeshData): void{
+  updateDepthTexture(width: number, height: number): GPUTexture {
+    if (
+      !this.depthTexture ||
+      this.depthTexture.width !== width ||
+      this.depthTexture.height !== height
+    ) {
+      this.depthTexture.destroy();
+      this.depthTexture = this.device.createTexture({
+        label: "Depth Texture",
+        size: [width, height],
+        format: GPU_DEPTH_FORMAT,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      });
+    }
+
+    return this.depthTexture;
+  }
+
+  setMesh(meshData: MeshData): void {
     this.vertexBuffer = this.device.createBuffer({
       label: "Vertex Buffer",
       size: meshData.vertices.byteLength,
@@ -226,11 +300,24 @@ export class Renderer {
     this.indexCount = meshData.indexCount;
   }
 
+  drawMesh(pass: GPURenderPassEncoder, mode: number): void {
+    pass.setPipeline(this.pipeline);
+    pass.setBindGroup(0, this.globalsBindGroup);
+    pass.setBindGroup(1, this.debugBindGroups.get(mode)!);
+    pass.setBindGroup(3, this.textureBindGroup);
+    pass.setVertexBuffer(0, this.vertexBuffer);
+    pass.setIndexBuffer(this.indexBuffer, "uint16");
+    pass.drawIndexed(this.indexCount);
+  }
+
   destroy(): void {
     this.vertexBuffer.destroy();
     this.indexBuffer.destroy();
     this.globalsBuffer.destroy();
     this.texture.destroy();
+    this.depthTexture.destroy();
+    this.previewDepthTexture.destroy();
+    for (const buffer of this.debugBuffers.values()) buffer.destroy();
     Logger.info("Renderer: destroyed");
   }
 }

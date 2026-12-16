@@ -8,9 +8,11 @@ import { InputManager } from "./input/InputManager";
 import { Player } from "./player/Player";
 import { World } from "./world/World";
 import { mesh } from "./world/Mesher";
+import { Aside } from "../debug/Aside";
 
 export interface EngineConfig {
   canvas: HTMLCanvasElement;
+  aside: HTMLElement;
   powerPreference: GPUPowerPreference;
 }
 
@@ -22,6 +24,7 @@ export class Engine {
   private player!: Player;
   private inputManager!: InputManager;
 
+  private aside!: Aside;
   private debugOverlay!: DebugOverlay;
 
   private world!: World;
@@ -42,16 +45,25 @@ export class Engine {
 
     this.world = new World();
 
+    // === Aside ===
+    this.aside = new Aside(
+      config.aside,
+      this.inputManager,
+      gpu.device,
+      gpu.format,
+    );
+
     // ===  Renderer ===
     this.renderer = new Renderer(
       gpu.device,
       gpu.context,
       gpu.format,
       this.player,
+      this.aside,
     );
     await this.renderer.init(config.canvas.width, config.canvas.height);
 
-    const meshData = mesh(this.world.getBlockCoords());
+    const meshData = mesh(this.world);
     this.renderer.setMesh(meshData);
 
     // === Debug Overlay ===
@@ -59,6 +71,7 @@ export class Engine {
       config.canvas.parentElement ?? document.body,
       this.inputManager,
       this.player,
+      this.world,
     );
     this.debugOverlay.resize(
       config.canvas.clientWidth,
@@ -108,9 +121,11 @@ export class Engine {
     FrameStats.beginFrame();
 
     this.player.update(dt);
-    this.debugOverlay.render();
+    this.debugOverlay.update();
     this.renderer.update();
+    this.aside.update();
 
+    this.inputManager.endFrame();
     FrameStats.endFrame();
     this.rafHandle = requestAnimationFrame((ts) => this.loop(ts));
   }
