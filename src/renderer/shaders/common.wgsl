@@ -86,7 +86,11 @@ fn fs_main(input: FragIn) -> FragOut {
             let isBorder =
                 input.texcoord.x < edge || input.texcoord.x > 1.0 - edge || input.texcoord.y < edge
                 || input.texcoord.y > 1.0 - edge;
-            output.color = vec4f(vec3f(select(0.0, 1.0, isBorder)), 1.0);
+            output.color = select(
+                    vec4f(0.0, 0.0, 0.0, 1.0),
+                    textureSample(ourTexture, ourSample, input.texcoord),
+                    isBorder,
+                );
         }
         default { output.color = textureSample(ourTexture, ourSample, input.texcoord); }
     }
