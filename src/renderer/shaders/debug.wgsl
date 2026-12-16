@@ -1,0 +1,73 @@
+// === Debug Modes to look for ===
+// default: Color View
+// 1u: Depth View
+// 2u: Wireframe View
+// 3u: AO View
+// 4u: UV View
+
+struct DebugUniforms {
+    mode: u32,
+    near: f32,
+    far: f32,
+    _pad: f32,
+}
+// --- GROUP 0: Core Per-draw Engine State---
+@group(0) @binding(0)
+var<uniform> uDebug: DebugUniforms;
+
+// --- GROUP 1: Application-defined Shared State ---
+@group(1) @binding(0)
+var uAlbedo: texture_2d<f32>;
+@group(1) @binding(1)
+var uDepth: texture_depth_2d;
+
+// --- GROUP 2:  Lighting and Other Scene Invariants ---
+// --- GROUP 3: Material Bindings ---
+
+struct VertIn {
+    @builtin(vertex_index) vi: u32,
+}
+
+struct VertOut {
+    @builtin(position) position: vec4<f32>,
+}
+
+@vertex
+fn vs_main(input: VertIn) -> VertOut {
+    var output: VertOut;
+
+    let positions = array<vec2<f32>, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+
+    output.position = vec4f(positions[input.vi], 0.0, 1.0);
+
+    return output;
+}
+
+struct FragIn {
+    @builtin(position) position: vec4<f32>,
+}
+
+struct FragOut {
+    @location(0) color: vec4<f32>,
+}
+
+@fragment
+fn fs_main(input: FragIn) -> FragOut {
+    var output: FragOut;
+
+    let pixel = vec2i(input.position.xy);
+
+    switch uDebug.mode {
+        case 0u { output.color = textureLoad(uAlbedo, pixel, 0); }
+        case 1u {
+            let depth = textureLoad(uDepth, pixel, 0);
+            let distance = (uDebug.near * uDebug.far)
+                / (uDebug.far - depth * (uDebug.far - uDebug.near));
+            let gray = clamp((distance - uDebug.near) / (uDebug.far - uDebug.near), 0.0, 1.0);
+            output.color = vec4f(vec3f(1 - gray), 1.0);
+        }
+        default { output.color = textureLoad(uAlbedo, pixel, 0); }
+    }
+
+    return output;
+}

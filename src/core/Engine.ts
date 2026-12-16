@@ -43,7 +43,7 @@ export class Engine {
     this.inputManager = new InputManager(config.canvas);
     this.player = new Player(this.inputManager);
 
-    this.world = new World();
+    this.world = new World(gpu.device);
 
     // === Aside ===
     this.aside = new Aside(

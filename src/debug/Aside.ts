@@ -14,7 +14,7 @@ interface Slot {
 const DEFAULT_SCREENS: DebugScreen[] = [
   { label: "Color", mode: 0 },
   { label: "Depth", mode: 1 },
-  { label: "Wireframe", mode: 2 },
+  // { label: "Wireframe", mode: 2 },
   // { label: "AO", mode: 3 },
 ];
 
@@ -140,7 +140,7 @@ export class Aside {
   private syncLabels(): void {
     for (let i = 0; i < this.slots.length; i++) {
       const screen = this.screens[i + 1]!;
-      this.slots[i]!.labelEl.textContent = `[${i + 1}] ${screen.label}`;
+      this.slots[i]!.labelEl.textContent = `${screen.label}`;
     }
   }
 }

@@ -1,33 +1,37 @@
 import { FrameStats } from "../debug/stats/FrameStats";
 import { Logger } from "../debug/Logger";
 import { Player } from "../core/player/Player";
-import commonModuleWGSL from "./shaders/common.wgsl?raw";
 import { mat4 } from "wgpu-matrix";
 import Timestamp from "./Timestamp";
 import { Textures } from "./Textures";
 import type { MeshData } from "../core/world/Mesher";
-import { GPU_DEPTH_FORMAT } from "../gpu/gpuLimits";
+import { GPU_COLOR_FORMAT, GPU_DEPTH_FORMAT } from "../gpu/gpuLimits";
 import type { Aside } from "../debug/Aside";
+import { GeometryPass } from "./passes/GeometryPass";
+import { createUniformBuffer, type GpuBuffer } from "../gpu/gpuBuffer";
+import { RenderGraph } from "./graph/RenderGraph";
+import { DebugPass } from "./passes/DebugPass";
 
 export class Renderer {
+  private graph: RenderGraph;
   private width: number = 1;
   private height: number = 1;
 
-  private pipeline!: GPURenderPipeline;
-  private globalsBuffer!: GPUBuffer;
-  private globalsBindGroup!: GPUBindGroup;
-  private depthTexture!: GPUTexture;
+  private geometryPass: GeometryPass;
+  private debugPass: DebugPass;
+
+  private frameUniformBuffer!: GpuBuffer;
+  private objectUniformBuffer!: GpuBuffer;
+
   private textureBindGroup!: GPUBindGroup;
   private texture!: GPUTexture;
-  private debugBuffers = new Map<number, GPUBuffer>();
-  private debugBindGroups = new Map<number, GPUBindGroup>();
-  private previewDepthTexture!: GPUTexture;
 
   private vertexBuffer!: GPUBuffer;
   private indexBuffer!: GPUBuffer;
   private indexCount = 0;
 
   private timestamp!: Timestamp;
+  private textures: Textures;
 
   constructor(
     private device: GPUDevice,
@@ -36,223 +40,114 @@ export class Renderer {
     private player: Player,
     private aside: Aside,
   ) {
+    this.graph = new RenderGraph(device, 1, 1);
     this.player = player;
     this.textures = new Textures(device);
     this.aside = aside;
+
+    this.geometryPass = new GeometryPass();
+    this.debugPass = new DebugPass();
   }
 
-  private textures: Textures;
-
   async init(width: number, height: number): Promise<void> {
-    const module = this.device.createShaderModule({
-      label: "Common Module",
-      code: commonModuleWGSL,
-    });
+    this.width = width;
+    this.height = height;
 
-    // === Pipeline ===
-    this.pipeline = this.device.createRenderPipeline({
-      label: "Triangle Pipeline",
-      layout: "auto",
-      vertex: {
-        module,
-        entryPoint: "vs_main",
-        buffers: [
-          {
-            arrayStride: 5 * Float32Array.BYTES_PER_ELEMENT,
-            attributes: [
-              {
-                shaderLocation: 0,
-                offset: 0,
-                format: "float32x3",
-              },
-              {
-                shaderLocation: 1,
-                offset: 3 * Float32Array.BYTES_PER_ELEMENT,
-                format: "float32x2",
-              },
-            ],
-          },
-        ],
-      },
-      fragment: {
-        module,
-        entryPoint: "fs_main",
-        targets: [{ format: this.format }],
-      },
-      primitive: {
-        topology: "triangle-list",
-        // cullMode: "back",
-      },
-      depthStencil: {
-        format: GPU_DEPTH_FORMAT,
-        depthWriteEnabled: true,
-        depthCompare: "less",
-      },
-    });
+    // === Timestamp ===
+    this.timestamp = new Timestamp(this.device);
 
-    // === Buffers ===
-    this.globalsBuffer = this.device.createBuffer({
-      label: "Global MVP Uniforms",
-      size: 3 * 16 * Float32Array.BYTES_PER_ELEMENT,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
+    this.geometryPass.onInit(this.device, this.format, this.timestamp);
+    this.debugPass.onInit(this.device, this.format, this.timestamp);
+
+    // === Global Buffers ===
+    this.frameUniformBuffer = createUniformBuffer(
+      this.device,
+      2 * 16 * Float32Array.BYTES_PER_ELEMENT,
+      "Frame Uniform Buffer",
+    );
+    this.objectUniformBuffer = createUniformBuffer(
+      this.device,
+      16 * Float32Array.BYTES_PER_ELEMENT,
+      "Object Uniform Buffer",
+    );
 
     this.texture = await this.textures.createTexture(
       `${import.meta.env.BASE_URL}assets/deepslate.png`,
     );
 
-    // === Bind Groups ===
-    this.globalsBindGroup = this.device.createBindGroup({
-      label: "Global MVP Bind Group",
-      layout: this.pipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: { buffer: this.globalsBuffer } }],
-    });
-    this.depthTexture = this.device.createTexture({
-      label: "Depth Texture",
-      size: [width, height],
-      format: GPU_DEPTH_FORMAT,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-    this.textureBindGroup = this.device.createBindGroup({
-      label: "Texture Bind Group",
-      layout: this.pipeline.getBindGroupLayout(3),
-      entries: [
-        {
-          binding: 0,
-          resource: this.device.createSampler({
-            magFilter: "nearest",
-            minFilter: "nearest",
-          }),
-        },
-        { binding: 1, resource: this.texture.createView() },
-      ],
-    });
+    // === Geometry Pass Bind Groups ===
+    this.buildBindGroupLayouts();
 
-    // === Debug ===
-    const debugLayout = this.pipeline.getBindGroupLayout(1);
-
-    for (const mode of this.aside.allModes) {
-      //       struct DebugUniforms {
-      //     mode: u32,
-      //     near: f32,
-      //     far: f32,
-      //     _pad: f32,
-      // }
-      const data = new ArrayBuffer(4 * 4);
-      new Uint32Array(data, 0, 1)[0] = mode; // mode
-      new Float32Array(data, 4, 2)[0] = 0.1; // near
-      new Float32Array(data, 8, 1)[0] = 100; // far
-      new Float32Array(data, 12, 1)[0] = 0; // _pad
-
-      const buffer = this.device.createBuffer({
-        label: `DebugUniform_${mode}`,
-        size: 16,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-      this.device.queue.writeBuffer(buffer, 0, data);
-
-      const bindGroup = this.device.createBindGroup({
-        label: `DebugBindGroup_${mode}`,
-        layout: debugLayout,
-        entries: [{ binding: 0, resource: { buffer } }],
-      });
-
-      this.debugBuffers.set(mode, buffer);
-      this.debugBindGroups.set(mode, bindGroup);
-    }
-
-    this.previewDepthTexture = this.device.createTexture({
-      label: "Preview Depth Texture",
-      size: [this.aside.PREVIEW_W, this.aside.PREVIEW_H],
-      format: GPU_DEPTH_FORMAT,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-
-    // === Timestamp ===
-    this.timestamp = new Timestamp(this.device);
-
-    this.resize(width, height);
+    this.graph.updateSwapchainSize(width, height);
+    Logger.info(`Renderer: initialized ${width}x${height}`);
   }
 
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;
-    this.updateDepthTexture(width, height);
+    this.graph.updateSwapchainSize(width, height);
+
+    Logger.verbose("Renderer", `Resized to ${width}x${height}`);
   }
 
   update(): void {
-    const modelMatrix = mat4.translation([0, 0, 0]);
-
+    const modelMatrix = mat4.identity();
     const viewMatrix = this.player.getCameraMatrix();
     const projectionMatrix = mat4.perspective(
       (90 * Math.PI) / 180,
       this.width / this.height,
       0.1,
-      100,
+      1000,
     );
 
-    const globals = new Float32Array(3 * 16);
-    globals.set(modelMatrix, 0);
-    globals.set(viewMatrix, 16);
-    globals.set(projectionMatrix, 32);
-    this.device.queue.writeBuffer(this.globalsBuffer, 0, globals);
+    const frameData = new Float32Array(32);
+    frameData.set(viewMatrix, 0);
+    frameData.set(projectionMatrix, 16);
+    this.frameUniformBuffer.write(this.device, frameData);
+
+    const objectData = new Float32Array(16);
+    objectData.set(modelMatrix, 0);
+    this.objectUniformBuffer.write(this.device, objectData);
+
+    this.debugPass.setMode(this.aside.activeMode);
+
+    this.graph.reset();
+    this.graph.declareResource({
+      handle: "swapchain",
+      format: this.format,
+    });
+    this.graph.declareResource({
+      handle: "gbuffer_albedo",
+      format: GPU_COLOR_FORMAT,
+    });
+    this.graph.declareResource({
+      handle: "gbuffer_depth",
+      format: GPU_DEPTH_FORMAT,
+    });
+
+    this.graph.addPass({
+      name: "GeometryPass",
+      pass: this.geometryPass,
+      reads: [],
+      writes: ["gbuffer_albedo", "gbuffer_depth"],
+    });
+    this.graph.addPass({
+      name: "DebugPass",
+      pass: this.debugPass,
+      reads: ["gbuffer_albedo", "gbuffer_depth"],
+      writes: ["swapchain"],
+    });
+
+    this.graph.compile();
 
     const encoder = this.device.createCommandEncoder({
       label: `Frame_${FrameStats.frameNumber}`,
     });
+    const swapTexture = this.context.getCurrentTexture();
+    const swapView = swapTexture.createView();
 
-    const colorTexture = this.context.getCurrentTexture();
-    const depthTexture = this.updateDepthTexture(
-      colorTexture.width,
-      colorTexture.height,
-    );
-
-    const renderPassDescriptor: GPURenderPassDescriptor = {
-      label: "Main RenderPass",
-      colorAttachments: [
-        {
-          view: colorTexture.createView(),
-          loadOp: "clear",
-          storeOp: "store",
-        },
-      ],
-      depthStencilAttachment: {
-        view: depthTexture.createView(),
-        depthClearValue: 1.0,
-        depthLoadOp: "clear",
-        depthStoreOp: "store",
-      },
-    };
-
-    const pass = this.timestamp.beginRenderPass(encoder, renderPassDescriptor);
-    this.drawMesh(pass, this.aside.activeMode);
-    pass.end();
-
-    if (this.aside.isActive) {
-      for (const slot of this.aside.previewSlots) {
-        const previewPass = encoder.beginRenderPass({
-          label: `Preview RenderPass (Mode ${slot.mode})`,
-          colorAttachments: [
-            {
-              view: slot.ctx.getCurrentTexture().createView(),
-              loadOp: "clear",
-              storeOp: "store",
-            },
-          ],
-          depthStencilAttachment: {
-            view: this.previewDepthTexture.createView(),
-            depthClearValue: 1.0,
-            depthLoadOp: "clear",
-            depthStoreOp: "store",
-          },
-        });
-        this.drawMesh(previewPass, slot.mode);
-        previewPass.end();
-      }
-    }
-
-    const commandBuffer = encoder.finish();
-    this.device.queue.submit([commandBuffer]);
+    this.graph.execute(encoder, swapView);
+    this.device.queue.submit([encoder.finish()]);
 
     this.timestamp
       .getResult()
@@ -262,24 +157,8 @@ export class Renderer {
       .catch((error: unknown) => {
         Logger.warn("Renderer: GPU timestamp readback failed", { error });
       });
-  }
 
-  updateDepthTexture(width: number, height: number): GPUTexture {
-    if (
-      !this.depthTexture ||
-      this.depthTexture.width !== width ||
-      this.depthTexture.height !== height
-    ) {
-      this.depthTexture.destroy();
-      this.depthTexture = this.device.createTexture({
-        label: "Depth Texture",
-        size: [width, height],
-        format: GPU_DEPTH_FORMAT,
-        usage: GPUTextureUsage.RENDER_ATTACHMENT,
-      });
-    }
-
-    return this.depthTexture;
+    FrameStats.set("vramBytes", this.estimateVRAMUsage());
   }
 
   setMesh(meshData: MeshData): void {
@@ -298,26 +177,89 @@ export class Renderer {
     this.device.queue.writeBuffer(this.indexBuffer, 0, meshData.indices);
 
     this.indexCount = meshData.indexCount;
-  }
 
-  drawMesh(pass: GPURenderPassEncoder, mode: number): void {
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.globalsBindGroup);
-    pass.setBindGroup(1, this.debugBindGroups.get(mode)!);
-    pass.setBindGroup(3, this.textureBindGroup);
-    pass.setVertexBuffer(0, this.vertexBuffer);
-    pass.setIndexBuffer(this.indexBuffer, "uint16");
-    pass.drawIndexed(this.indexCount);
+    this.geometryPass.setMesh(
+      this.vertexBuffer,
+      this.indexBuffer,
+      this.indexCount,
+    );
+
+    FrameStats.set(FrameStats.KEY.TRIANGLES, this.indexCount / 3);
   }
 
   destroy(): void {
     this.vertexBuffer.destroy();
     this.indexBuffer.destroy();
-    this.globalsBuffer.destroy();
+    this.graph.destroy();
     this.texture.destroy();
-    this.depthTexture.destroy();
-    this.previewDepthTexture.destroy();
-    for (const buffer of this.debugBuffers.values()) buffer.destroy();
+
+    this.debugPass.onDestroy();
+    this.geometryPass.onDestroy();
+
+    this.frameUniformBuffer.destroy();
+    this.objectUniformBuffer.destroy();
     Logger.info("Renderer: destroyed");
+  }
+
+  // === Private Helper ===
+  private buildBindGroupLayouts(): void {
+    const geometryPipeline = this.geometryPass.getPipeline();
+
+    const frameBindGroup = this.device.createBindGroup({
+      label: "Frame Bind Group",
+      layout: geometryPipeline.getBindGroupLayout(0),
+      entries: [
+        {
+          binding: 0,
+          resource: { buffer: this.frameUniformBuffer.buffer },
+        },
+      ],
+    });
+
+    const objectBindGroup = this.device.createBindGroup({
+      label: "Object Bind Group",
+      layout: geometryPipeline.getBindGroupLayout(1),
+      entries: [
+        {
+          binding: 0,
+          resource: {
+            buffer: this.objectUniformBuffer.buffer,
+          },
+        },
+      ],
+    });
+
+    this.textureBindGroup = this.device.createBindGroup({
+      label: "Texture Bind Group",
+      layout: geometryPipeline.getBindGroupLayout(3),
+      entries: [
+        {
+          binding: 0,
+          resource: this.device.createSampler({
+            magFilter: "nearest",
+            minFilter: "nearest",
+          }),
+        },
+        { binding: 1, resource: this.texture.createView() },
+      ],
+    });
+
+    this.geometryPass.setBindGroups(
+      frameBindGroup,
+      objectBindGroup,
+      this.textureBindGroup,
+    );
+
+    Logger.verbose("Renderer", "Bind groups created for GeometryPass");
+  }
+
+  private estimateVRAMUsage(): number {
+    let total = 0;
+    if (this.vertexBuffer) total += this.vertexBuffer.size;
+    if (this.indexBuffer) total += this.indexBuffer.size;
+    if (this.frameUniformBuffer) total += this.frameUniformBuffer.byteSize;
+    if (this.objectUniformBuffer) total += this.objectUniformBuffer.byteSize;
+    if (this.texture) total += this.texture.width * this.texture.height * 4;
+    return total;
   }
 }

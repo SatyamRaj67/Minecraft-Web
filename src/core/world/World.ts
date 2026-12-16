@@ -2,15 +2,19 @@
 
 export class World {
   // === Chunk Related Data ===
-  private readonly chunkL = 12;
+  private readonly chunkL = 36;
   private blockCoords: Int16Array;
   private blockSet = new Set<string>();
+
+  private device: GPUDevice;
 
   // === Debug Handles ===
   private startTimestamp: number;
   private chunkGenTime: number = 0;
 
-  constructor() {
+  constructor(device: GPUDevice) {
+    this.device = device;
+
     this.startTimestamp = performance.now();
     this.blockCoords = this.generateFakeWorld(-1, 0);
     this.chunkGenTime = performance.now() - this.startTimestamp;
