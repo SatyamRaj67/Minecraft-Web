@@ -16,7 +16,7 @@ export class World {
     this.device = device;
 
     this.startTimestamp = performance.now();
-    this.blockCoords = this.generateFakeWorld(-1, 0);
+    this.blockCoords = this.generateFlatWorld(-1, 0);
     this.chunkGenTime = performance.now() - this.startTimestamp;
 
     for (let i = 0; i < this.blockCoords.length; i += 3) {
@@ -50,7 +50,7 @@ export class World {
     return `${x}, ${y}, ${z}`;
   }
 
-  private generateFakeWorld(hStart: number, hEnd: number): Int16Array {
+  private generateFlatWorld(hStart: number, hEnd: number = 2): Int16Array {
     const totalBlocks = this.chunkL * (hEnd - hStart) * this.chunkL * 4;
     const coords = new Int16Array(totalBlocks * 3);
 
@@ -65,6 +65,30 @@ export class World {
       }
     }
 
+    return coords;
+  }
+
+  private generateCuboid(
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+  ): Int16Array {
+    const totalBlocks = (x2 - x1) * (y2 - y1) * (z2 - z1);
+    const coords = new Int16Array(totalBlocks * 3);
+
+    let offset = 0;
+    for (let x = x1; x < x2; x++) {
+      for (let y = y1; y < y2; y++) {
+        for (let z = z1; z < z2; z++) {
+          coords[offset++] = x;
+          coords[offset++] = y;
+          coords[offset++] = z;
+        }
+      }
+    }
     return coords;
   }
 }

@@ -11,9 +11,10 @@ export class DebugPass implements RenderPass {
 
   private pipeline!: GPURenderPipeline;
 
-  private debugBuffer!: GpuBuffer;
-  private debugBindGroup!: GPUBindGroup;
-  private mode = 0;
+  private outputs: Array<{ handle: string; mode: number }> = [];
+
+  private debugBuffers = new Map<number, GpuBuffer>();
+  private debugBindGroups = new Map<number, GPUBindGroup>();
 
   onInit(
     device: GPUDevice,
@@ -23,22 +24,10 @@ export class DebugPass implements RenderPass {
     this.device = device;
     this.pipeline = this.buildPipeline(device, _format);
 
-    this.debugBuffer = createUniformBuffer(
-      device,
-      16,
-      "Debug Pass Settings UBO",
-    );
-    this.debugBindGroup = device.createBindGroup({
-      label: "Debug Pass Bind Group",
-      layout: this.pipeline.getBindGroupLayout(0),
-      entries: [
-        {
-          binding: 0,
-          resource: { buffer: this.debugBuffer.buffer },
-        },
-      ],
-    });
-    this.setMode(0);
+    for (const mode of [0, 1]) {
+      const buffer = createUniformBuffer(device, 16, `Debug Mode ${mode}`);
+      this.setMode(mode, buffer);
+    }
 
     Logger.info(this.name + " initialized");
   }
@@ -49,11 +38,8 @@ export class DebugPass implements RenderPass {
 
   onResize(_w: number, _h: number): void {}
 
-  setMode(mode: number): void {
-    if (mode === this.mode) return;
+  setMode(mode: number, buffer: GpuBuffer): void {
     // if (this.debugBuffer.buffer) return;
-
-    this.mode = mode;
 
     const data = new ArrayBuffer(16);
     new Uint32Array(data)[0] = mode; // mode
@@ -61,18 +47,30 @@ export class DebugPass implements RenderPass {
     new Float32Array(data)[2] = 1000.0; // far
     new Float32Array(data)[3] = 0; // padding
 
-    this.device.queue.writeBuffer(this.debugBuffer.buffer, 0, data);
+    buffer.write(this.device, new Uint8Array(data));
+
+    const bindGroup = this.device.createBindGroup({
+      label: `Debug Pass Bind Group ${mode}`,
+      layout: this.pipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: buffer.buffer } }],
+    });
+
+    this.debugBuffers.set(mode, buffer);
+    this.debugBindGroups.set(mode, bindGroup);
+  }
+
+  setOutputs(outputs: Array<{ handle: string; mode: number }>): void {
+    this.outputs = [...outputs];
   }
 
   execute(
     encoder: GPUCommandEncoder,
     resources: ReadonlyMap<string, GPUTextureView>,
   ): void {
-    const swapchainView = resources.get("swapchain");
     const albedoView = resources.get("gbuffer_albedo");
     const depthView = resources.get("gbuffer_depth");
 
-    if (!swapchainView || !albedoView || !depthView) {
+    if (!albedoView || !depthView) {
       Logger.error("DebugPass: missing required resource views");
       return;
     }
@@ -86,30 +84,43 @@ export class DebugPass implements RenderPass {
       ],
     });
 
-    const renderPassDescriptor: GPURenderPassDescriptor = {
-      label: this.name,
-      colorAttachments: [
-        {
-          view: swapchainView,
-          loadOp: "clear",
-          storeOp: "store",
-          clearValue: { r: 0, g: 0, b: 0, a: 1.0 },
-        },
-      ],
-    };
+    for (const { handle, mode } of this.outputs) {
+      const targetView = resources.get(handle);
+      const debugBindGroup = this.debugBindGroups.get(mode);
 
-    const pass = encoder.beginRenderPass(renderPassDescriptor);
-    pass.setPipeline(this.pipeline);
+      if (!targetView || !debugBindGroup) {
+        Logger.error(
+          `DebugPass: missing target view or bind group for handle '${handle}' and mode '${mode}'`,
+        );
+        continue;
+      }
 
-    pass.setBindGroup(0, this.debugBindGroup);
-    pass.setBindGroup(1, textureBindGroup);
+      const renderPassDescriptor: GPURenderPassDescriptor = {
+        label: `${this.name}: ${handle}`,
+        colorAttachments: [
+          {
+            view: targetView,
+            loadOp: "clear",
+            storeOp: "store",
+            clearValue: { r: 0, g: 0, b: 0, a: 1.0 },
+          },
+        ],
+      };
 
-    pass.draw(3);
-    pass.end();
+      const pass = encoder.beginRenderPass(renderPassDescriptor);
+      pass.setPipeline(this.pipeline);
+      pass.setBindGroup(0, debugBindGroup);
+      pass.setBindGroup(1, textureBindGroup);
+      pass.draw(3);
+      pass.end();
+    }
   }
 
   onDestroy(): void {
-    this.debugBuffer.destroy();
+    for (const buffer of this.debugBuffers.values()) {
+      buffer.destroy();
+    }
+    this.debugBuffers.clear();
   }
 
   //   === Private Helper ===

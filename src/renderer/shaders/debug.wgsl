@@ -30,6 +30,7 @@ struct VertIn {
 
 struct VertOut {
     @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
 }
 
 @vertex
@@ -39,12 +40,14 @@ fn vs_main(input: VertIn) -> VertOut {
     let positions = array<vec2<f32>, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
 
     output.position = vec4f(positions[input.vi], 0.0, 1.0);
+    output.uv = vec2f(positions[input.vi].x * 0.5 + 0.5, 0.5 - positions[input.vi].y * 0.5);
 
     return output;
 }
 
 struct FragIn {
     @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
 }
 
 struct FragOut {
@@ -55,7 +58,12 @@ struct FragOut {
 fn fs_main(input: FragIn) -> FragOut {
     var output: FragOut;
 
-    let pixel = vec2i(input.position.xy);
+    let dimensions = textureDimensions(uAlbedo);
+    let pixel = clamp(
+            vec2<i32>(input.uv * vec2<f32>(dimensions)),
+            vec2<i32>(0, 0),
+            vec2<i32>(dimensions) - vec2<i32>(1, 1),
+        );
 
     switch uDebug.mode {
         case 0u { output.color = textureLoad(uAlbedo, pixel, 0); }

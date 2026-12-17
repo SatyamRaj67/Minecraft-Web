@@ -26,12 +26,12 @@ var ourTexture: texture_2d<f32>;
 
 struct VertIn {
     @location(0) position: vec3<f32>,
-    @location(1) texcoord: vec2<f32>,
+    @location(1) uv: vec2<f32>,
 }
 
 struct VertOut {
     @builtin(position) position: vec4<f32>,
-    @location(0) texcoord: vec2<f32>,
+    @location(0) uv: vec2<f32>,
 }
 
 @vertex
@@ -41,14 +41,14 @@ fn vs_main(input: VertIn) -> VertOut {
 
     output.position = uFrame.projectionMatrix * uFrame.viewMatrix * uObject.modelMatrix
         * worldPosition;
-    output.texcoord = input.texcoord;
+    output.uv = input.uv;
 
     return output;
 }
 
 struct FragIn {
     @builtin(position) position: vec4<f32>,
-    @location(0) texcoord: vec2<f32>,
+    @location(0) uv: vec2<f32>,
 }
 
 struct FragOut {
@@ -58,7 +58,7 @@ struct FragOut {
 @fragment
 fn fs_main(input: FragIn) -> FragOut {
     var output: FragOut;
-    output.color = textureSample(ourTexture, ourSample, input.texcoord);
+    output.color = textureSample(ourTexture, ourSample, input.uv);
 
     return output;
 }

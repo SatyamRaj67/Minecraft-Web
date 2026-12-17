@@ -91,27 +91,35 @@ export class Renderer {
   }
 
   update(): void {
-    const modelMatrix = mat4.identity();
-    const viewMatrix = this.player.getCameraMatrix();
-    const projectionMatrix = mat4.perspective(
-      (90 * Math.PI) / 180,
-      this.width / this.height,
-      0.1,
-      1000,
-    );
-
-    const frameData = new Float32Array(32);
-    frameData.set(viewMatrix, 0);
-    frameData.set(projectionMatrix, 16);
-    this.frameUniformBuffer.write(this.device, frameData);
-
-    const objectData = new Float32Array(16);
-    objectData.set(modelMatrix, 0);
-    this.objectUniformBuffer.write(this.device, objectData);
-
-    this.debugPass.setMode(this.aside.activeMode);
+    this.buildFrameBuffer();
+    this.buildObjectBuffer();
 
     this.graph.reset();
+
+    const outputs: Array<{ handle: string; mode: number }> = [
+      { handle: "swapchain", mode: this.aside.activeMode },
+    ];
+
+    const previewViews = new Map<string, GPUTextureView>();
+
+    if (this.aside.isActive) {
+      this.aside.previewSlots.forEach((slot, index) => {
+        const handle = `debug_preview_${index}`;
+
+        outputs.push({ handle, mode: slot.mode });
+        previewViews.set(handle, slot.ctx.getCurrentTexture().createView());
+
+        this.graph.declareResource({
+          handle,
+          format: this.format,
+          width: this.aside.PREVIEW_W,
+          height: this.aside.PREVIEW_H,
+        });
+      });
+    }
+
+    this.debugPass.setOutputs(outputs);
+
     this.graph.declareResource({
       handle: "swapchain",
       format: this.format,
@@ -135,7 +143,7 @@ export class Renderer {
       name: "DebugPass",
       pass: this.debugPass,
       reads: ["gbuffer_albedo", "gbuffer_depth"],
-      writes: ["swapchain"],
+      writes: outputs.map((o) => o.handle),
     });
 
     this.graph.compile();
@@ -146,7 +154,7 @@ export class Renderer {
     const swapTexture = this.context.getCurrentTexture();
     const swapView = swapTexture.createView();
 
-    this.graph.execute(encoder, swapView);
+    this.graph.execute(encoder, swapView, previewViews);
     this.device.queue.submit([encoder.finish()]);
 
     this.timestamp
@@ -251,6 +259,29 @@ export class Renderer {
     );
 
     Logger.verbose("Renderer", "Bind groups created for GeometryPass");
+  }
+
+  private buildFrameBuffer(): void {
+    const viewMatrix = this.player.getCameraMatrix();
+    const projectionMatrix = mat4.perspective(
+      (90 * Math.PI) / 180,
+      this.width / this.height,
+      0.1,
+      1000,
+    );
+
+    const frameData = new Float32Array(32);
+    frameData.set(viewMatrix, 0);
+    frameData.set(projectionMatrix, 16);
+    this.frameUniformBuffer.write(this.device, frameData);
+  }
+
+  private buildObjectBuffer(): void {
+    const modelMatrix = mat4.identity();
+
+    const objectData = new Float32Array(16);
+    objectData.set(modelMatrix, 0);
+    this.objectUniformBuffer.write(this.device, objectData);
   }
 
   private estimateVRAMUsage(): number {

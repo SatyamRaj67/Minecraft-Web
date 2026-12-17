@@ -221,7 +221,11 @@ export class RenderGraph {
   }
 
   //   === Execution ===
-  execute(encoder: GPUCommandEncoder, swapTarget: GPUTextureView): void {
+  execute(
+    encoder: GPUCommandEncoder,
+    swapTarget: GPUTextureView,
+    externalTargets: ReadonlyMap<ResourceHandle, GPUTextureView> = new Map(),
+  ): void {
     assert(
       this.compiled !== null,
       "RenderGraph.execute() called before compile()",
@@ -231,8 +235,13 @@ export class RenderGraph {
     const resourceViews = new Map<ResourceHandle, GPUTextureView>();
     resourceViews.set("swapchain", swapTarget);
 
+    for (const [handle, decl] of externalTargets) {
+      resourceViews.set(handle, decl);
+    }
+
     for (const [handle, decl] of this.decls) {
-      if (handle === "swapchain") continue; // already set
+      if (resourceViews.has(handle)) continue; // already set
+
       const { view } = this.pool.acquire(
         this.device,
         decl.format ?? "rgba16float",

@@ -4,6 +4,7 @@ enum MetricKey {
   FRAME_MS = "frameMs",
   CPU_FRAME_MS = "cpuFrameMs",
   GPU_FRAME_NS = "gpuFrameNs",
+  DRAW_CALLS = "drawCalls",
   TRIANGLES = "triangles",
   VRAM_BYTES = "vramBytes",
   JS_HEAP_BYTES = "jsHeapBytes",
@@ -31,6 +32,7 @@ export class FrameStats {
     MetricKey.GPU_FRAME_NS,
     MetricKey.TRIANGLES,
     MetricKey.GC_PAUSES,
+    MetricKey.DRAW_CALLS,
   ];
 
   static readonly KEY = MetricKey;

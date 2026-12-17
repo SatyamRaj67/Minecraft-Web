@@ -132,6 +132,10 @@ export class DebugOverlay {
           "ms",
         ),
       },
+      {
+        label: "Draw Calls",
+        value: String(smooth["drawCalls"] ?? 0),
+      },
       { label: "Triangles", value: this.kStr(smooth["triangles"] ?? 0) },
       { label: "VRAM est.", value: this.mbStr(raw["vramBytes"] ?? 0) },
       { label: "JS Heap", value: this.mbStr(raw["jsHeapBytes"] ?? 0) },
