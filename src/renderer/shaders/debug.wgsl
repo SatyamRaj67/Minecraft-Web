@@ -37,6 +37,7 @@ struct VertOut {
 fn vs_main(input: VertIn) -> VertOut {
     var output: VertOut;
 
+    // This is a very special technique in 3D Rendering, where you render just 3 vertices, which will engulf the whole screen, but the thing is that, As it is, 3 times the width and 3 times the height, technically, the whole screen is inside this, and thus is being currently rendered without using any extra effects.
     let positions = array<vec2<f32>, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
 
     output.position = vec4f(positions[input.vi], 0.0, 1.0);
