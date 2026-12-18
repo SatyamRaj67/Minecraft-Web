@@ -6,9 +6,10 @@ import { createUniformBuffer, GpuBuffer } from "../../gpu/gpuBuffer";
 
 export class DebugPass implements RenderPass {
   readonly name = "DebugPass";
+  lastDrawCallCount = 0;
 
   private device!: GPUDevice;
-
+  private timestamp!: Timestamp;
   private pipeline!: GPURenderPipeline;
 
   private outputs: Array<{ handle: string; mode: number }> = [];
@@ -21,9 +22,10 @@ export class DebugPass implements RenderPass {
   onInit(
     device: GPUDevice,
     _format: GPUTextureFormat,
-    _timestamp: Timestamp,
+    timestamp: Timestamp,
   ): void {
     this.device = device;
+    this.timestamp = timestamp;
     this.pipeline = this.buildPipeline(device, _format);
 
     this.linearSampler = device.createSampler({
@@ -108,6 +110,8 @@ export class DebugPass implements RenderPass {
         continue;
       }
 
+      this.lastDrawCallCount = 0;
+
       const renderPassDescriptor: GPURenderPassDescriptor = {
         label: `${this.name}: ${handle}`,
         colorAttachments: [
@@ -120,12 +124,18 @@ export class DebugPass implements RenderPass {
         ],
       };
 
-      const pass = encoder.beginRenderPass(renderPassDescriptor);
+      const pass = this.timestamp.beginRenderPass(
+        encoder,
+        renderPassDescriptor,
+        `${this.name}: ${handle}`,
+      );
       pass.setPipeline(this.pipeline);
       pass.setBindGroup(0, debugBindGroup);
       pass.setBindGroup(1, textureBindGroup);
       pass.draw(3);
       pass.end();
+
+      this.lastDrawCallCount++;
     }
   }
 

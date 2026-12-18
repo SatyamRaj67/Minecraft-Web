@@ -10,6 +10,7 @@ export class WireframePass implements RenderPass {
 
   private device!: GPUDevice;
   private format!: GPUTextureFormat;
+  private timestamp!: Timestamp;
   private pipeline!: GPURenderPipeline;
 
   private frameBindGroup!: GPUBindGroup;
@@ -27,10 +28,11 @@ export class WireframePass implements RenderPass {
   onInit(
     device: GPUDevice,
     format: GPUTextureFormat,
-    _timestamp: Timestamp,
+    timestamp: Timestamp,
   ): void {
     this.device = device;
     this.format = format;
+    this.timestamp = timestamp;
     this.pipeline = this.buildPipeline(device, format);
 
     Logger.info(this.name + " initialized");
@@ -109,7 +111,11 @@ export class WireframePass implements RenderPass {
         },
       ],
     };
-    const pass = encoder.beginRenderPass(renderPassDescriptor);
+    const pass = this.timestamp.beginRenderPass(
+      encoder,
+      renderPassDescriptor,
+      this.name,
+    );
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.frameBindGroup);
     pass.setBindGroup(1, this.objectBindGroup);

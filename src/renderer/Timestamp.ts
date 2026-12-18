@@ -1,145 +1,125 @@
 import { assert } from "../debug/Assert";
 import { GPUContext } from "../gpu/gpuContext";
 
-/** We track comman buffers so we can generate an error
- * if we try to read the result before the command buffer has been executed.
- */
-const s_unsubmittedCommandBuffer = new Set<GPUCommandBuffer>();
+export interface PassTiming {
+  name: string;
+  durationNs: number;
+}
 
-/** Monkey-patch GPUQueue.submit to track unsubmitted command buffers. */
-GPUQueue.prototype.submit = (function (origFn) {
-  return function (this: GPUQueue, commandBuffers: GPUCommandBuffer[]) {
-    origFn.call(this, commandBuffers);
-    commandBuffers.forEach((cb) => s_unsubmittedCommandBuffer.delete(cb));
-  };
-})(GPUQueue.prototype.submit);
+export interface TimestampReadback {
+  buffer: GPUBuffer;
+  byteLength: number;
+  passes: TimedPass[];
+}
 
-type TimestampState =
-  | "free"
-  | "need_resolve"
-  | "wait_for_result"
-  | "need_finish";
+interface TimedPass {
+  name: string;
+  beginningIndex: number;
+  endIndex: number;
+}
 
 export default class Timestamp {
+  private static readonly MAX_PASSES_PER_FRAME = 16;
+
   private device: GPUDevice;
   private hasTimestampQuery: boolean = false;
-
   private querySet?: GPUQuerySet;
   private resolveBuffer?: GPUBuffer;
-  private resultBuffer?: GPUBuffer;
-  private resultBuffers: GPUBuffer[] = [];
-  private commandBuffer: GPUCommandBuffer | undefined = undefined;
 
-  private state: TimestampState = "free";
+  private inFlightCount: number = 0;
+
+  private readonly readbackBuffers: GPUBuffer[] = [];
+  private passes: TimedPass[] = [];
+  private frameOpen: boolean = false;
+  private overflowLogged: boolean = false;
 
   constructor(device: GPUDevice) {
     this.device = device;
     this.hasTimestampQuery = GPUContext.hasTimestampQuery;
 
     if (!this.hasTimestampQuery) return;
+
+    const queryCount = Timestamp.MAX_PASSES_PER_FRAME * 2; // Start and End
+
     this.querySet = device.createQuerySet({
+      label: "Frame Pass Timestamps",
       type: "timestamp",
-      count: 2,
+      count: queryCount,
     });
     this.resolveBuffer = device.createBuffer({
-      size: this.querySet.count * 8,
+      label: "Frame Pass Timestamp Resolve Buffer",
+      size: queryCount * 8,
       usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
     });
   }
 
-  private beginTimestampPass(
-    encoder: GPUCommandEncoder,
-    fnName: "beginRenderPass",
-    descriptor: GPURenderPassDescriptor,
-  ): GPURenderPassEncoder;
-  private beginTimestampPass(
-    encoder: GPUCommandEncoder,
-    fnName: "beginComputePass",
-    descriptor: GPUComputePassDescriptor,
-  ): GPUComputePassEncoder;
-
-  private beginTimestampPass(
-    encoder: GPUCommandEncoder,
-    fnName: "beginRenderPass" | "beginComputePass" = "beginRenderPass",
-    descriptor: GPURenderPassDescriptor | GPUComputePassDescriptor,
-  ): GPURenderPassEncoder | GPUComputePassEncoder {
-    if (!this.hasTimestampQuery || !this.querySet) {
-      return fnName === "beginRenderPass"
-        ? encoder.beginRenderPass(descriptor as GPURenderPassDescriptor)
-        : encoder.beginComputePass(descriptor as GPUComputePassDescriptor);
-    }
+  beginFrame(): void {
     assert(
-      this.state === "free",
-      "Timestamp: beginTimestampPass called while not in free state",
+      !this.frameOpen,
+      "Timestamp: beginFrame called while frame is already open",
     );
-    this.state = "need_resolve";
 
-    const timestampWrites = {
-      querySet: this.querySet,
-      beginningOfPassWriteIndex: 0,
-      endOfPassWriteIndex: 1,
-    };
-
-    const pass =
-      fnName === "beginRenderPass"
-        ? encoder.beginRenderPass({
-            ...(descriptor as GPURenderPassDescriptor),
-            timestampWrites,
-          })
-        : encoder.beginComputePass({
-            ...(descriptor as GPUComputePassDescriptor),
-            timestampWrites,
-          });
-
-    const resolve = () => this.resolveTiming(encoder);
-    const trackCommandBuffer = (cb: GPUCommandBuffer) =>
-      this.trackCommandBuffer(cb);
-
-    pass.end = (function (origFn) {
-      return function (this: GPURenderPassEncoder | GPUComputePassEncoder) {
-        origFn.call(this);
-        resolve();
-      };
-    })(pass.end);
-
-    encoder.finish = (function (origFn) {
-      return function (this: GPUCommandEncoder) {
-        const cb = origFn.call(this);
-        trackCommandBuffer(cb);
-        return cb;
-      };
-    })(encoder.finish);
-
-    return pass;
+    this.passes = [];
+    this.overflowLogged = false;
+    this.frameOpen = true;
   }
 
   beginRenderPass(
     encoder: GPUCommandEncoder,
     descriptor: GPURenderPassDescriptor,
+    label?: string,
   ): GPURenderPassEncoder {
-    return this.beginTimestampPass(encoder, "beginRenderPass", descriptor);
+    if (!this.hasTimestampQuery || !this.querySet) {
+      return encoder.beginRenderPass(descriptor);
+    }
+
+    const timestampWrites = this.allocateTimestampWrites(
+      label ?? descriptor.label ?? "Unnamed Render Pass",
+    );
+
+    return encoder.beginRenderPass(
+      timestampWrites ? { ...descriptor, timestampWrites } : descriptor,
+    );
   }
 
   beginComputePass(
     encoder: GPUCommandEncoder,
     descriptor: GPUComputePassDescriptor,
+    label?: string,
   ): GPUComputePassEncoder {
-    return this.beginTimestampPass(encoder, "beginComputePass", descriptor);
+    if (!this.hasTimestampQuery || !this.querySet) {
+      return encoder.beginComputePass(descriptor);
+    }
+
+    const timestampWrites = this.allocateTimestampWrites(
+      label ?? descriptor.label ?? "Unnamed Compute Pass",
+    );
+
+    return encoder.beginComputePass(
+      timestampWrites ? { ...descriptor, timestampWrites } : descriptor,
+    );
   }
 
-  //   === Private Methods ===
-  private resolveTiming(encoder: GPUCommandEncoder): void {
-    if (!this.hasTimestampQuery || !this.querySet || !this.resolveBuffer)
-      return;
-    assert(
-      this.state === "need_resolve",
-      "Timestamp: resolveTiming called while not in need_resolve state",
-    );
-    this.state = "need_finish";
+  endFrame(encoder: GPUCommandEncoder): TimestampReadback | null {
+    assert(this.frameOpen, "Timestamp: endFrame called before beginFrame");
+    this.frameOpen = false;
 
-    this.resultBuffer =
-      this.resultBuffers.pop() ||
+    if (
+      !this.hasTimestampQuery ||
+      !this.querySet ||
+      !this.resolveBuffer ||
+      this.passes.length === 0
+    ) {
+      return null;
+    }
+
+    const queryCount = this.passes.length * 2;
+    const byteLength = queryCount * 8;
+
+    const readbackBuffer =
+      this.readbackBuffers.pop() ??
       this.device.createBuffer({
+        label: "Frame Pass Timestamp Readback Buffer",
         size: this.resolveBuffer.size,
         usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
       });
@@ -147,57 +127,99 @@ export default class Timestamp {
     encoder.resolveQuerySet(
       this.querySet,
       0,
-      this.querySet.count,
+      queryCount,
       this.resolveBuffer,
       0,
     );
     encoder.copyBufferToBuffer(
       this.resolveBuffer,
       0,
-      this.resultBuffer,
+      readbackBuffer,
       0,
-      this.resultBuffer.size,
+      byteLength,
     );
+
+    this.inFlightCount++;
+
+    return {
+      buffer: readbackBuffer,
+      byteLength,
+      passes: this.passes,
+    };
   }
 
-  private trackCommandBuffer(cb: GPUCommandBuffer): void {
-    if (!this.hasTimestampQuery) return;
-    assert(
-      this.state === "need_finish",
-      "Timestamp: trackCommandBuffer called while not in need_finish state",
-    );
-    s_unsubmittedCommandBuffer.add(cb);
-    this.commandBuffer = cb;
-    this.state = "wait_for_result";
+  async readResults(readback: TimestampReadback): Promise<PassTiming[]> {
+    let isMapped = false;
+
+    try {
+      await readback.buffer.mapAsync(GPUMapMode.READ);
+      isMapped = true;
+
+      const times = new BigUint64Array(readback.buffer.getMappedRange());
+
+      return readback.passes.map((pass) => {
+        return {
+          name: pass.name,
+          durationNs: Number(
+            times[pass.endIndex]! - times[pass.beginningIndex]!,
+          ),
+        };
+      });
+    } finally {
+      this.inFlightCount--;
+      if (isMapped) {
+        readback.buffer.unmap();
+        this.readbackBuffers.push(readback.buffer);
+      } else {
+        readback.buffer.destroy();
+      }
+    }
   }
 
-  async getResult(): Promise<number> {
-    if (!this.hasTimestampQuery || !this.resultBuffer) return 0;
+  destroy(): void {
+    this.querySet?.destroy();
+    this.resolveBuffer?.destroy();
 
+    for (const buffer of this.readbackBuffers) {
+      buffer.destroy();
+    }
+    this.readbackBuffers.length = 0;
+  }
+
+  get inFlight(): number {
+    return this.inFlightCount;
+  }
+
+  private allocateTimestampWrites(
+    label: string,
+  ): GPURenderPassTimestampWrites | undefined {
     assert(
-      this.state === "wait_for_result",
-      "Timestamp: getResult called while not in wait_for_result state",
-    );
-    assert(
-      !!this.commandBuffer,
-      "Timestamp: getResult called before command buffer was submitted",
-    );
-    assert(
-      !s_unsubmittedCommandBuffer.has(this.commandBuffer),
-      "Timestamp: getResult called before command buffer was submitted",
+      this.frameOpen,
+      "Timestamp: allocateTimestampWrites called outside of a frame",
     );
 
-    const resultBuffer = this.resultBuffer;
-    this.commandBuffer = undefined;
-    delete this.resultBuffer;
-    this.state = "free";
+    const passIndex = this.passes.length;
 
-    await resultBuffer.mapAsync(GPUMapMode.READ);
-    const times = new BigUint64Array(resultBuffer.getMappedRange());
-    // WebGPU timestamp values are expressed in nanoseconds.
-    const durationNs = Number(times[1]! - times[0]!); // ns
-    resultBuffer.unmap();
-    this.resultBuffers.push(resultBuffer);
-    return durationNs;
+    if (passIndex >= Timestamp.MAX_PASSES_PER_FRAME) {
+      if (!this.overflowLogged) {
+        console.warn(
+          `Timestamp: more than ${Timestamp.MAX_PASSES_PER_FRAME} timed passes this frame; remaining passes will not be timed`,
+        );
+        this.overflowLogged = true;
+      }
+
+      return undefined;
+    }
+
+    const beginningIndex = passIndex * 2;
+    const endIndex = beginningIndex + 1;
+
+    this.passes.push({ name: label, beginningIndex, endIndex });
+
+    return {
+      querySet: this.querySet!,
+      beginningOfPassWriteIndex: beginningIndex,
+      endOfPassWriteIndex: endIndex,
+    };
   }
 }

@@ -2,6 +2,8 @@ import type Timestamp from "../Timestamp";
 
 export interface RenderPass {
   readonly name: string;
+  lastDrawCallCount?: number;
+  lastTriangleCount?: number;
 
   /**
    * Runs on the start of the Renderer
@@ -36,6 +38,4 @@ export interface RenderPass {
    * Runs on the destroy of the Renderer
    */
   onDestroy(): void;
-
-  lastDrawCallCount?: number;
 }

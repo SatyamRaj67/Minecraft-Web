@@ -260,8 +260,8 @@ export class RenderGraph {
       }
 
       node.pass.execute(encoder, resourceViews);
-      FrameStats.increment("drawCalls", node.pass.lastDrawCallCount ?? 0);
-
+      FrameStats.increment(FrameStats.KEY.DRAW_CALLS, node.pass.lastDrawCallCount ?? 0);
+      FrameStats.increment(FrameStats.KEY.TRIANGLES, node.pass.lastTriangleCount ?? 0);
       if (__DEV__) {
         this.device.popErrorScope().then((err) => {
           if (err)

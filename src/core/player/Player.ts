@@ -3,7 +3,7 @@ import type { InputManager } from "../input/InputManager";
 
 const EYE_HEIGHT = 1.6; // Player's eye height in meters
 
-const MOVE_SPEED = 5;
+const MOVE_SPEED = 10;
 const MOUSE_SENSITIVITY = 0.15;
 const MAX_PITCH = 89;
 
@@ -58,7 +58,7 @@ export class Player {
       this.velocity[2] /= length;
     }
 
-    this.velocity[1] += GRAVITY * dt; // Apply gravity
+    // this.velocity[1] += GRAVITY * dt; // Apply gravity
 
     const localX = this.velocity[0];
     const localY = this.velocity[1];
@@ -69,14 +69,15 @@ export class Player {
     const worldZ = -localX * Math.sin(yaw) + localZ * Math.cos(yaw);
 
     this.position[0] += worldX * MOVE_SPEED * dt;
-    this.position[1] += localY * dt;
+    this.position[1] += localY * MOVE_SPEED * dt;
     this.position[2] += worldZ * MOVE_SPEED * dt;
 
-    if (this.position[1] < 0) {
-      this.position[1] = 0;
-      this.velocity[1] = 0;
-    }
+    // if (this.position[1] < 0) {
+    //   this.position[1] = 0;
+    //   this.velocity[1] = 0;
+    // }
     this.velocity[0] = 0;
+    this.velocity[1] = 0;
     this.velocity[2] = 0;
   }
 

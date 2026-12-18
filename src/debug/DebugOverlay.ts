@@ -103,46 +103,50 @@ export class DebugOverlay {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.font = FONT;
 
+    const K = FrameStats.KEY;
+
     const leftLines: Array<{ label: string; value: string; color?: string }> = [
       { label: "Frame", value: `#${frameSnap.frameNumber}`, color: COLOR_GREY },
       {
         label: "FPS",
-        value: this.fpsStr(smooth["cpuFrameMs"] ?? 0),
-        color: this.frameColor(smooth["cpuFrameMs"] ?? 0, "ms"),
+        value: this.fpsStr(smooth[K.FRAME_DELTA_MS] ?? 0),
+        color: this.fpsColor(smooth[K.FRAME_DELTA_MS] ?? 0, "ms"),
       },
       {
         label: "CPU",
-        value: this.frameStr(smooth["cpuFrameMs"] ?? 0, "ms", "ms"),
-        color: this.frameColor(smooth["cpuFrameMs"] ?? 0, "ms"),
+        value: this.frameStr(smooth[K.CPU_FRAME_MS] ?? 0, "ms", "ms"),
+        color: this.frameColor(smooth[K.CPU_FRAME_MS] ?? 0, "ms"),
       },
       {
         label: "GPU",
-        value: this.frameStr(smooth["gpuFrameNs"] ?? 0, "ns"),
-        color: this.frameColor(smooth["gpuFrameNs"] ?? 0, "ns"),
+        value: this.frameStr(smooth[K.GPU_FRAME_NS] ?? 0, "ns"),
+        color: this.frameColor(smooth[K.GPU_FRAME_NS] ?? 0, "ns"),
       },
       {
         label: "Total",
         value: this.frameStr(
-          (smooth["cpuFrameMs"] ?? 0) + (smooth["gpuFrameNs"] ?? 0) / 1_000_000, // ms
+          (smooth[K.CPU_FRAME_MS] ?? 0) +
+            (smooth[K.GPU_FRAME_NS] ?? 0) / 1_000_000, // ms
           "ms",
           "ms",
         ),
         color: this.frameColor(
-          (smooth["cpuFrameMs"] ?? 0) + (smooth["gpuFrameNs"] ?? 0) / 1_000_000, // ms
+          (smooth[K.CPU_FRAME_MS] ?? 0) +
+            (smooth[K.GPU_FRAME_NS] ?? 0) / 1_000_000, // ms
           "ms",
         ),
       },
       {
         label: "Draw Calls",
-        value: String(smooth["drawCalls"] ?? 0),
+        value: String(raw[K.DRAW_CALLS] ?? 0),
       },
-      { label: "Triangles", value: this.kStr(smooth["triangles"] ?? 0) },
-      { label: "VRAM est.", value: this.mbStr(raw["vramBytes"] ?? 0) },
-      { label: "JS Heap", value: this.mbStr(raw["jsHeapBytes"] ?? 0) },
+      { label: "Triangles", value: this.kStr(raw[K.TRIANGLES] ?? 0) },
+      { label: "VRAM est.", value: this.mbStr(raw[K.VRAM_BYTES] ?? 0) },
+      { label: "JS Heap", value: this.mbStr(raw[K.JS_HEAP_BYTES] ?? 0) },
       {
         label: "GC pauses",
-        value: String(raw["gcPauses"] ?? 0),
-        color: (raw["gcPauses"] ?? 0) > 0 ? COLOR_RED : COLOR_GREEN,
+        value: String(raw[K.GC_PAUSES] ?? 0),
+        color: (raw[K.GC_PAUSES] ?? 0) > 0 ? COLOR_RED : COLOR_GREEN,
       },
       {
         label: "Position",
@@ -193,6 +197,21 @@ export class DebugOverlay {
     this.canvas.remove();
   }
 
+  // === Private Helpers ===
+  private fpsStr(deltaMs: number): string {
+    if (deltaMs <= 0) return "∞";
+    const fps = 1000 / deltaMs;
+    return fps.toFixed(1);
+  }
+
+  private fpsColor(deltaMs: number, inputUnit: TimeUnit = "ms"): string {
+    const ms = deltaMs * secondsPerUnit[inputUnit] * 1_000; // convert to ms
+
+    if (ms < FRAME_MS_GREEN * 2) return COLOR_GREEN;
+    if (ms < FRAME_MS_YELLOW * 2) return COLOR_YELLOW;
+    return COLOR_RED;
+  }
+
   private kStr(n: number): string {
     if (n >= 1_000_100) return (n / 1_000_000).toFixed(1) + "M";
     if (n >= 1_000) return (n / 1_000).toFixed(1) + "k";
@@ -201,10 +220,6 @@ export class DebugOverlay {
 
   private mbStr(bytes: number): string {
     return (bytes / 1024 / 1024).toFixed(1) + "MB";
-  }
-
-  private fpsStr(frameMs: number): string {
-    return frameMs > 0 ? `${(1_000 / frameMs).toFixed(1)} FPS` : "N/A";
   }
 
   private frameStr(

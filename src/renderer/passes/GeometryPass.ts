@@ -8,6 +8,7 @@ import { FLOATS_PER_VERTEX } from "../../core/world/Mesher";
 export class GeometryPass implements RenderPass {
   readonly name = "GeometryPass";
   lastDrawCallCount = 0;
+  lastTriangleCount = 0;
 
   private pipeline!: GPURenderPipeline;
 
@@ -60,10 +61,19 @@ export class GeometryPass implements RenderPass {
     const normalView = resources.get("gbuffer_normal");
     const depthView = resources.get("gbuffer_depth");
 
-    if (!albedoView || !normalView || !depthView || !this.vertexBuffer || !this.indexBuffer) {
+    if (
+      !albedoView ||
+      !normalView ||
+      !depthView ||
+      !this.vertexBuffer ||
+      !this.indexBuffer
+    ) {
       Logger.error(this.name + ": missing required resource views");
       return;
     }
+
+    this.lastDrawCallCount = 0;
+    this.lastTriangleCount = 0;
 
     const renderPassDescriptor: GPURenderPassDescriptor = {
       label: this.name,
@@ -89,7 +99,11 @@ export class GeometryPass implements RenderPass {
       },
     };
 
-    const pass = this.timestamp.beginRenderPass(encoder, renderPassDescriptor);
+    const pass = this.timestamp.beginRenderPass(
+      encoder,
+      renderPassDescriptor,
+      this.name,
+    );
     pass.setPipeline(this.pipeline);
 
     pass.setBindGroup(0, this.frameBindGroup);
@@ -98,8 +112,12 @@ export class GeometryPass implements RenderPass {
 
     pass.setVertexBuffer(0, this.vertexBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
-    pass.drawIndexed(this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT);
+    const indexCount = this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT;
+    pass.drawIndexed(indexCount);
     pass.end();
+
+    this.lastDrawCallCount++;
+    this.lastTriangleCount += indexCount / 3;
   }
 
   onDestroy(): void {}

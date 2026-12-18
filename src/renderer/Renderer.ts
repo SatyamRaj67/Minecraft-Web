@@ -153,7 +153,7 @@ export class Renderer {
       name: "GeometryPass",
       pass: this.geometryPass,
       reads: [],
-      writes: ["gbuffer_albedo", "gbuffer_normal" ,"gbuffer_depth"],
+      writes: ["gbuffer_albedo", "gbuffer_normal", "gbuffer_depth"],
     });
 
     const needsWireframePass = outputs.some((output) => output.mode === 2);
@@ -170,7 +170,12 @@ export class Renderer {
     this.graph.addPass({
       name: "DebugPass",
       pass: this.debugPass,
-      reads: ["gbuffer_albedo", "gbuffer_normal", "gbuffer_depth", "gbuffer_wireframe"],
+      reads: [
+        "gbuffer_albedo",
+        "gbuffer_normal",
+        "gbuffer_depth",
+        "gbuffer_wireframe",
+      ],
       writes: outputs.map((o) => o.handle),
     });
 
@@ -182,19 +187,30 @@ export class Renderer {
     const swapTexture = this.context.getCurrentTexture();
     const swapView = swapTexture.createView();
 
+    this.timestamp.beginFrame();
     this.graph.execute(encoder, swapView, previewViews);
+    const timestampReadback = this.timestamp.endFrame(encoder);
     this.device.queue.submit([encoder.finish()]);
 
-    this.timestamp
-      .getResult()
-      .then((gpuTime) => {
-        FrameStats.set(FrameStats.KEY.GPU_FRAME_NS, gpuTime);
-      })
-      .catch((error: unknown) => {
-        Logger.warn("Renderer: GPU timestamp readback failed", { error });
-      });
+    if (timestampReadback) {
+      void this.timestamp
+        .readResults(timestampReadback)
+        .then((timings) => {
+          let measuredPassTotalNs = 0;
 
-    FrameStats.set("vramBytes", this.estimateVRAMUsage());
+          for (const timing of timings) {
+            measuredPassTotalNs += timing.durationNs;
+            FrameStats.set(`gpuPass.${timing.name}Ns`, timing.durationNs);
+          }
+
+          FrameStats.set(FrameStats.KEY.GPU_FRAME_NS, measuredPassTotalNs);
+        })
+        .catch((error: unknown) => {
+          Logger.warn("Renderer: GPU timestamp readback failed", { error });
+        });
+    }
+
+    FrameStats.setGauge(FrameStats.KEY.VRAM_BYTES, this.estimateVRAMUsage());
   }
 
   setMesh(meshData: MeshData): void {
@@ -225,11 +241,6 @@ export class Renderer {
 
     this.geometryPass.setMesh(this.vertexBuffer, this.indexBuffer);
     this.wireframePass.setMesh(this.vertexBuffer, this.wireframeIndexBuffer);
-
-    FrameStats.set(
-      FrameStats.KEY.TRIANGLES,
-      this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT / 3,
-    );
   }
 
   destroy(): void {
@@ -237,6 +248,7 @@ export class Renderer {
     this.indexBuffer.destroy();
     this.graph.destroy();
     this.texture.destroy();
+    this.timestamp.destroy();
 
     this.geometryPass.onDestroy();
     this.wireframePass.onDestroy();

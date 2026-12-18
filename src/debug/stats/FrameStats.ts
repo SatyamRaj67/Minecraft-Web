@@ -1,21 +1,26 @@
-const EMA_ALPHA = 0.1;
+const EMA_ALPHA = 0.1; // Weight for new samples; lower = better
 
 enum MetricKey {
-  FRAME_MS = "frameMs",
+  FRAME_DELTA_MS = "frameDeltaMs",
   CPU_FRAME_MS = "cpuFrameMs",
   GPU_FRAME_NS = "gpuFrameNs",
   DRAW_CALLS = "drawCalls",
   TRIANGLES = "triangles",
+  CHUNK_DRAWS = "chunkDraws",
+  CULLED_CHUNKS = "culledChunks",
+  ACTIVE_CHUNKS = "activeChunks",
   VRAM_BYTES = "vramBytes",
   JS_HEAP_BYTES = "jsHeapBytes",
   GC_PAUSES = "gcPauses",
+  SHADOW_DRAWS = "shadowDrawCalls",
+  TEXTURE_BINDS = "textureBinds",
 }
 
 type MetricName = string;
 
 export interface FrameSnapshot {
   frameNumber: number;
-  time: number; // performance.now() at endFrame
+  wallClock: number; // performance.now() at endFrame
   raw: Readonly<Record<MetricName, number>>;
   smooth: Readonly<Record<MetricName, number>>;
 }
@@ -23,32 +28,51 @@ export interface FrameSnapshot {
 export class FrameStats {
   static frameNumber: number = 0;
 
-  private static frameStart: number = 0;
-  private static raw: Record<MetricName, number> = {};
+  private static frameStart = 0;
+  private static current: Record<MetricName, number> = {}; // In-progress frame metrics
+  private static completed: Record<MetricName, number> = {}; // Last finished frame metrics
   private static smooth: Record<MetricName, number> = {};
 
   private static readonly COUNTERS: readonly MetricName[] = [
-    MetricKey.CPU_FRAME_MS,
-    MetricKey.GPU_FRAME_NS,
-    MetricKey.TRIANGLES,
-    MetricKey.GC_PAUSES,
     MetricKey.DRAW_CALLS,
+    MetricKey.TRIANGLES,
+    MetricKey.CHUNK_DRAWS,
+    MetricKey.CULLED_CHUNKS,
+    MetricKey.SHADOW_DRAWS,
+    MetricKey.TEXTURE_BINDS,
+    MetricKey.GC_PAUSES,
   ];
-
   static readonly KEY = MetricKey;
 
   static beginFrame(): void {
+    const now = performance.now();
+
+    if (this.frameStart > 0) {
+      const deltaMs = now - this.frameStart;
+
+      // Clamp deltaMs during huge spikes
+      if (deltaMs > 0 && deltaMs < 1000) {
+        this.set(MetricKey.FRAME_DELTA_MS, deltaMs);
+      }
+    }
+
     this.frameNumber++;
-    this.frameStart = performance.now();
+    this.frameStart = now;
 
     for (const key of this.COUNTERS) {
-      this.raw[key] = 0;
+      this.current[key] = 0;
     }
   }
 
   static endFrame(): void {
     const cpuMs = performance.now() - this.frameStart;
     this.set(MetricKey.CPU_FRAME_MS, cpuMs);
+
+    for (const key of this.COUNTERS) {
+      const total = this.current[key] ?? 0;
+      this.completed[key] = total;
+      this.updateSmooth(key, total);
+    }
 
     // Sample JS heap (async API — best effort)
     if ("measureUserAgentSpecificMemory" in performance) {
@@ -67,24 +91,25 @@ export class FrameStats {
 
   /** Increments a per-frame counter (draw calls, triangles, etc.) */
   static increment(key: MetricName, amount: number = 1): void {
-    this.raw[key] = (this.raw[key] ?? 0) + amount;
-    this.updateSmooth(key);
+    this.current[key] = (this.current[key] ?? 0) + amount;
   }
 
   /** Sets an instantaneous value (replaces previous). Also smoothed */
   static set(key: MetricName, value: number): void {
-    this.raw[key] = value;
-    this.updateSmooth(key);
+    this.current[key] = value;
+    this.completed[key] = value;
+    this.updateSmooth(key, value);
   }
 
   /** Set a gauge value WITHOUT resetting it each frame (memory sizes, etc.) */
   static setGauge(key: MetricName, value: number): void {
-    this.raw[key] = value;
-    this.updateSmooth(key);
+    this.current[key] = value;
+    this.completed[key] = value;
+    this.smooth[key] = value;
   }
 
   static get(key: MetricName): number {
-    return this.raw[key] ?? 0;
+    return this.current[key] ?? 0;
   }
 
   static getSmooth(key: MetricName): number {
@@ -94,15 +119,14 @@ export class FrameStats {
   static snapshot(): FrameSnapshot {
     return {
       frameNumber: this.frameNumber,
-      time: performance.now(),
-      raw: { ...this.raw },
+      wallClock: performance.now(),
+      raw: { ...this.completed },
       smooth: { ...this.smooth },
     };
   }
 
-  private static updateSmooth(key: MetricName): void {
-    const prev = this.smooth[key] ?? this.raw[key] ?? 0;
-    const cur = this.raw[key] ?? 0;
-    this.smooth[key] = prev * (1 - EMA_ALPHA) + cur * EMA_ALPHA;
+  private static updateSmooth(key: MetricName, sample: number): void {
+    const prev = this.smooth[key];
+    this.smooth[key] = (prev === undefined ? sample : prev) * (1 - EMA_ALPHA) + sample * EMA_ALPHA;
   }
 }
