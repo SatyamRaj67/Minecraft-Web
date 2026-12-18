@@ -30,9 +30,9 @@ export class DebugPass implements RenderPass {
       label: `${this.name} Linear Sampler`,
       magFilter: "linear",
       minFilter: "linear",
-    })
+    });
 
-    for (const mode of [0, 1, 2]) {
+    for (const mode of [0, 1, 2, 3, 4]) {
       const buffer = createUniformBuffer(device, 16, `Debug Mode ${mode}`);
       this.setMode(mode, buffer);
     }
@@ -76,10 +76,11 @@ export class DebugPass implements RenderPass {
     resources: ReadonlyMap<string, GPUTextureView>,
   ): void {
     const albedoView = resources.get("gbuffer_albedo");
+    const normalView = resources.get("gbuffer_normal");
     const depthView = resources.get("gbuffer_depth");
     const wireframeView = resources.get("gbuffer_wireframe");
 
-    if (!albedoView || !depthView || !wireframeView) {
+    if (!albedoView || !normalView || !depthView || !wireframeView) {
       Logger.error("DebugPass: missing required resource views");
       return;
     }
@@ -88,10 +89,11 @@ export class DebugPass implements RenderPass {
       label: "Debug Pass Texture Bind Group",
       layout: this.pipeline.getBindGroupLayout(1),
       entries: [
-        {binding: 0, resource: this.linearSampler},
+        { binding: 0, resource: this.linearSampler },
         { binding: 1, resource: albedoView },
-        { binding: 2, resource: depthView },
-        { binding: 3, resource: wireframeView },
+        { binding: 2, resource: normalView },
+        { binding: 3, resource: depthView },
+        { binding: 4, resource: wireframeView },
       ],
     });
 

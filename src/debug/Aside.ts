@@ -15,7 +15,8 @@ const DEFAULT_SCREENS: DebugScreen[] = [
   { label: "Color", mode: 0 },
   { label: "Depth", mode: 1 },
   { label: "Wireframe", mode: 2 },
-  // { label: "AO", mode: 3 },
+  { label: "Normal", mode: 3 },
+  { label: "AO", mode: 4 },
 ];
 
 export class Aside {

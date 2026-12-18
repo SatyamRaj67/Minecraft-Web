@@ -2,6 +2,7 @@ import { Logger } from "../../debug/Logger";
 import type { RenderPass } from "./RenderPass";
 import wireframeWGSLModule from "../shaders/wireframe.wgsl?raw";
 import type Timestamp from "../Timestamp";
+import { FLOATS_PER_VERTEX } from "../../core/world/Mesher";
 
 export class WireframePass implements RenderPass {
   readonly name = "WireframePass";
@@ -146,7 +147,7 @@ export class WireframePass implements RenderPass {
         entryPoint: "vs_main",
         buffers: [
           {
-            arrayStride: 5 * Float32Array.BYTES_PER_ELEMENT, // 5 floats per vertex (position + texcoord)
+            arrayStride: FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT, // 6 floats per vertex (position + texcoord + normal)
             attributes: [
               {
                 shaderLocation: 0,

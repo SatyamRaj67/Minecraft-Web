@@ -3,6 +3,7 @@ import { GPU_COLOR_FORMAT, GPU_DEPTH_FORMAT } from "../../gpu/gpuLimits";
 import type { RenderPass } from "./RenderPass";
 import geometryWGSLModule from "../shaders/geometry.wgsl?raw";
 import type Timestamp from "../Timestamp";
+import { FLOATS_PER_VERTEX } from "../../core/world/Mesher";
 
 export class GeometryPass implements RenderPass {
   readonly name = "GeometryPass";
@@ -46,10 +47,7 @@ export class GeometryPass implements RenderPass {
     this.materialBindGroup = materialBindGroup;
   }
 
-  setMesh(
-    vertexBuffer: GPUBuffer,
-    indexBuffer: GPUBuffer,
-  ): void {
+  setMesh(vertexBuffer: GPUBuffer, indexBuffer: GPUBuffer): void {
     this.vertexBuffer = vertexBuffer;
     this.indexBuffer = indexBuffer;
   }
@@ -59,9 +57,10 @@ export class GeometryPass implements RenderPass {
     resources: ReadonlyMap<string, GPUTextureView>,
   ): void {
     const albedoView = resources.get("gbuffer_albedo");
+    const normalView = resources.get("gbuffer_normal");
     const depthView = resources.get("gbuffer_depth");
 
-    if (!albedoView || !depthView) {
+    if (!albedoView || !normalView || !depthView || !this.vertexBuffer || !this.indexBuffer) {
       Logger.error(this.name + ": missing required resource views");
       return;
     }
@@ -74,6 +73,12 @@ export class GeometryPass implements RenderPass {
           loadOp: "clear",
           storeOp: "store",
           clearValue: { r: 0.53, g: 0.81, b: 0.98, a: 1.0 },
+        },
+        {
+          view: normalView,
+          loadOp: "clear",
+          storeOp: "store",
+          clearValue: { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
         },
       ],
       depthStencilAttachment: {
@@ -92,8 +97,8 @@ export class GeometryPass implements RenderPass {
     pass.setBindGroup(3, this.materialBindGroup);
 
     pass.setVertexBuffer(0, this.vertexBuffer);
-    pass.setIndexBuffer(this.indexBuffer!, "uint16");
-    pass.drawIndexed(this.indexBuffer!.size / Uint16Array.BYTES_PER_ELEMENT);
+    pass.setIndexBuffer(this.indexBuffer, "uint16");
+    pass.drawIndexed(this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT);
     pass.end();
   }
 
@@ -114,7 +119,7 @@ export class GeometryPass implements RenderPass {
         entryPoint: "vs_main",
         buffers: [
           {
-            arrayStride: 5 * Float32Array.BYTES_PER_ELEMENT, // 5 floats per vertex (position + texcoord)
+            arrayStride: FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT, // 6 floats per vertex (position + texcoord + normal + packed (AO + face))
             attributes: [
               {
                 shaderLocation: 0,
@@ -126,6 +131,11 @@ export class GeometryPass implements RenderPass {
                 offset: 3 * Float32Array.BYTES_PER_ELEMENT,
                 format: "float32x2", // texcoord
               },
+              {
+                shaderLocation: 2,
+                offset: 5 * Float32Array.BYTES_PER_ELEMENT,
+                format: "uint32", // packed (AO + face)
+              },
             ],
           },
         ],
@@ -133,7 +143,10 @@ export class GeometryPass implements RenderPass {
       fragment: {
         module: shaderModule,
         entryPoint: "fs_main",
-        targets: [{ format: GPU_COLOR_FORMAT }],
+        targets: [
+          { format: GPU_COLOR_FORMAT }, // @location(0) gbuffer_albedo
+          { format: GPU_COLOR_FORMAT }, // @location(1) gbuffer_normal
+        ],
       },
       depthStencil: {
         format: GPU_DEPTH_FORMAT,

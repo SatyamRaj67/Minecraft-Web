@@ -1,41 +1,135 @@
-// ! This class will soon be converted into Chunk
+export const CHUNK_SIZE = 16;
+export const CHUNK_VOLUME = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE; // 4096
 
+export type BlockId = (typeof Block)[keyof typeof Block];
+export const Block = {
+  Air: 0,
+  Deepslate: 1,
+} as const;
+
+// ! This class will soon be converted into Chunk
 export class World {
   // === Chunk Related Data ===
-  private readonly chunkL = 36;
-  private blockCoords: Int16Array;
-  private blockSet = new Set<string>();
-
-  private device: GPUDevice;
+  private readonly blocks = new Uint8Array(CHUNK_VOLUME);
 
   // === Debug Handles ===
-  private startTimestamp: number;
   private chunkGenTime: number = 0;
 
-  constructor(device: GPUDevice) {
-    this.device = device;
+  constructor(_device?: GPUDevice) {
+    const startTimestamp = performance.now();
 
-    this.startTimestamp = performance.now();
-    this.blockCoords = this.generateFlatWorld(-1, 0);
-    this.chunkGenTime = performance.now() - this.startTimestamp;
+    this.fillLayer(0, Block.Deepslate);
+    this.fillBox(4, 1, 4, 8, 3, 8, Block.Deepslate);
+    this.fillBox(6, 1, 8, 8, 2, 10, Block.Deepslate);
 
-    for (let i = 0; i < this.blockCoords.length; i += 3) {
-      this.blockSet.add(
-        this.key(
-          this.blockCoords[i]!,
-          this.blockCoords[i + 1]!,
-          this.blockCoords[i + 2]!,
-        ),
-      );
+    this.chunkGenTime = performance.now() - startTimestamp;
+  }
+
+  /** Clears the grid back to Air without allocating new memory. */
+  clear(): void {
+    this.blocks.fill(Block.Air);
+  }
+
+  /**
+   * Gets the block at the specified position.
+   * @param x number
+   * @param y number
+   * @param z number
+   * @returns BlockId
+   */
+  getBlock(x: number, y: number, z: number): BlockId {
+    if (
+      x < 0 ||
+      x >= CHUNK_SIZE ||
+      y < 0 ||
+      y >= CHUNK_SIZE ||
+      z < 0 ||
+      z >= CHUNK_SIZE
+    ) {
+      return Block.Air;
     }
+
+    return this.blocks[(y << 8) | (z << 4) | x]! as BlockId;
   }
 
-  getBlockCoords(): Int16Array {
-    return this.blockCoords;
+  /**
+   * Sets the block at the specified position.
+   * @param x number
+   * @param y number
+   * @param z number
+   * @param block blockId
+   * @returns void: Just places the block in the grid
+   */
+  setBlock(x: number, y: number, z: number, block: BlockId): void {
+    if (
+      x < 0 ||
+      x >= CHUNK_SIZE ||
+      y < 0 ||
+      y >= CHUNK_SIZE ||
+      z < 0 ||
+      z >= CHUNK_SIZE
+    ) {
+      return;
+    }
+
+    this.blocks[(y << 8) | (z << 4) | x] = block;
   }
 
+  /**
+   * It is same and simple enough so just made a new for no reason, just checks air
+   * @param x number
+   * @param y number
+   * @param z number
+   * @returns boolean
+   */
   hasBlock(x: number, y: number, z: number): boolean {
-    return this.blockSet.has(this.key(x, y, z));
+    return this.getBlock(x, y, z) !== Block.Air;
+  }
+
+  /** Exposes the raw grid */
+  getRawBlocks(): Readonly<Uint8Array> {
+    return this.blocks;
+  }
+
+  // === Shade Helpers ===
+
+  /**
+   * Fills a complete y-axis layer with the specified block type.
+   * @param y number
+   * @param block BlockId
+   * @returns void
+   */
+  fillLayer(y: number, block: BlockId): void {
+    if (y < 0 || y >= CHUNK_SIZE) return;
+    this.blocks.fill(block, y << 8, (y + 1) << 8);
+  }
+
+  /**
+   * Fills a box with the specified block type.
+   * @param x1 number
+   * @param y1 number
+   * @param z1 number
+   * @param x2 number
+   * @param y2 number
+   * @param z2 number
+   * @param block BlockId
+   */
+  fillBox(
+    x1: number,
+    y1: number,
+    z1: number,
+    x2: number,
+    y2: number,
+    z2: number,
+    block: BlockId,
+  ): void {
+    for (let y = y1; y < y2; y++) {
+      for (let z = z1; z < z2; z++) {
+        for (let x = x1; x < x2; x++) {
+          this.setBlock(x, y, z, block);
+        }
+      }
+    }
   }
 
   // === Debug ===
@@ -43,52 +137,5 @@ export class World {
     return {
       chunkGenTime: this.chunkGenTime,
     };
-  }
-
-  // === Private Helper ===
-  private key(x: number, y: number, z: number): string {
-    return `${x}, ${y}, ${z}`;
-  }
-
-  private generateFlatWorld(hStart: number, hEnd: number = 2): Int16Array {
-    const totalBlocks = this.chunkL * (hEnd - hStart) * this.chunkL * 4;
-    const coords = new Int16Array(totalBlocks * 3);
-
-    let offset = 0;
-    for (let x = -this.chunkL; x < this.chunkL; x++) {
-      for (let y = hStart; y < hEnd; y++) {
-        for (let z = -this.chunkL; z < this.chunkL; z++) {
-          coords[offset++] = x;
-          coords[offset++] = y;
-          coords[offset++] = z;
-        }
-      }
-    }
-
-    return coords;
-  }
-
-  private generateCuboid(
-    x1: number,
-    y1: number,
-    z1: number,
-    x2: number,
-    y2: number,
-    z2: number,
-  ): Int16Array {
-    const totalBlocks = (x2 - x1) * (y2 - y1) * (z2 - z1);
-    const coords = new Int16Array(totalBlocks * 3);
-
-    let offset = 0;
-    for (let x = x1; x < x2; x++) {
-      for (let y = y1; y < y2; y++) {
-        for (let z = z1; z < z2; z++) {
-          coords[offset++] = x;
-          coords[offset++] = y;
-          coords[offset++] = z;
-        }
-      }
-    }
-    return coords;
   }
 }

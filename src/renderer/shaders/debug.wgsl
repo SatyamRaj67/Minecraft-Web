@@ -2,8 +2,8 @@
 // default: Color View
 // 1u: Depth View
 // 2u: Wireframe View
-// 3u: AO View
-// 4u: UV View
+// 3u: Normal View
+// 4u: AO View
 
 struct DebugUniforms {
     mode: u32,
@@ -21,8 +21,10 @@ var uSampler: sampler;
 @group(1) @binding(1)
 var uAlbedo: texture_2d<f32>;
 @group(1) @binding(2)
-var uDepth: texture_depth_2d;
+var uNormal: texture_2d<f32>;
 @group(1) @binding(3)
+var uDepth: texture_depth_2d;
+@group(1) @binding(4)
 var uWireframe: texture_2d<f32>;
 
 // --- GROUP 2:  Lighting and Other Scene Invariants ---
@@ -74,7 +76,7 @@ fn fs_main(input: FragIn) -> FragOut {
     var output: FragOut;
 
     switch uDebug.mode {
-        case 0u { output.color = textureSample(uAlbedo, uSampler, input.uv); }
+        case 0u { output.color = vec4f(textureSample(uAlbedo, uSampler, input.uv).xyz, 1.0); }
         case 1u {
             // I wanted this to look cool so
             // ! AI generate code only for 1u (Depth Visualization)
@@ -120,7 +122,28 @@ fn fs_main(input: FragIn) -> FragOut {
             }
         }
         case 2u { output.color = textureSample(uWireframe, uSampler, input.uv); }
-        default { output.color = textureSample(uAlbedo, uSampler, input.uv); }
+        case 3u {
+            let normal = textureSample(uNormal, uSampler, input.uv);
+            let color = vec4f(mix(vec3f(0.1, 0.1, 0.1), normal.rgb, normal.a), 1.0);
+            output.color = color;
+        }
+        case 4u {
+            let ao = textureSampleLevel(uAlbedo, uSampler, input.uv, 0.0).a;
+            let depthDims = vec2i(textureDimensions(uDepth));
+            let pixel = clamp(
+                    vec2i(input.uv * vec2f(depthDims)),
+                    vec2i(0, 0),
+                    depthDims - vec2i(1, 1),
+                );
+            let depth = textureLoad(uDepth, pixel, 0);
+
+            output.color = select(
+                    vec4f(vec3f(ao), 1.0),
+                    vec4f(0.05, 0.06, 0.08, 1.0),
+                    depth >= 0.99999,
+                );
+        }
+        default { output.color = vec4f(textureSample(uAlbedo, uSampler, input.uv).xyz, 1.0); }
     }
 
     return output;

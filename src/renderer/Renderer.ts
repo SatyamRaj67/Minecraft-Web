@@ -137,6 +137,10 @@ export class Renderer {
       format: GPU_COLOR_FORMAT,
     });
     this.graph.declareResource({
+      handle: "gbuffer_normal",
+      format: GPU_COLOR_FORMAT,
+    });
+    this.graph.declareResource({
       handle: "gbuffer_depth",
       format: GPU_DEPTH_FORMAT,
     });
@@ -149,7 +153,7 @@ export class Renderer {
       name: "GeometryPass",
       pass: this.geometryPass,
       reads: [],
-      writes: ["gbuffer_albedo", "gbuffer_depth"],
+      writes: ["gbuffer_albedo", "gbuffer_normal" ,"gbuffer_depth"],
     });
 
     const needsWireframePass = outputs.some((output) => output.mode === 2);
@@ -166,7 +170,7 @@ export class Renderer {
     this.graph.addPass({
       name: "DebugPass",
       pass: this.debugPass,
-      reads: ["gbuffer_albedo", "gbuffer_depth", "gbuffer_wireframe"],
+      reads: ["gbuffer_albedo", "gbuffer_normal", "gbuffer_depth", "gbuffer_wireframe"],
       writes: outputs.map((o) => o.handle),
     });
 

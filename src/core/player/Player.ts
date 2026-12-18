@@ -7,7 +7,7 @@ const MOVE_SPEED = 5;
 const MOUSE_SENSITIVITY = 0.15;
 const MAX_PITCH = 89;
 
-const JUMP_VELOCITY = 10;
+// const JUMP_VELOCITY = 10;
 const GRAVITY = -36;
 
 export class Player {
@@ -20,7 +20,7 @@ export class Player {
   constructor(inputManager: InputManager) {
     this.position = [0, 0, 0];
     this.velocity = [0, 0, 0];
-    this.rotation = [0, 0];
+    this.rotation = [225, 0];
 
     this.inputManager = inputManager;
   }
@@ -42,12 +42,15 @@ export class Player {
     if (this.inputManager.isHeld("Key:KeyW")) this.velocity[2] -= 1;
     if (this.inputManager.isHeld("Key:KeyS")) this.velocity[2] += 1;
 
-    const jumpHeld = this.inputManager.isHeld("Key:Space");
+    if (this.inputManager.isHeld("Key:ShiftLeft")) this.velocity[1] -= 1;
+    if (this.inputManager.isHeld("Key:Space")) this.velocity[1] += 1;
 
-    const isGrounded = this.position[1] <= 0;
-    if (jumpHeld && isGrounded) {
-      this.velocity[1] = JUMP_VELOCITY;
-    }
+    // const jumpHeld = this.inputManager.isHeld("Key:Space");
+
+    // const isGrounded = this.position[1] <= 0;
+    // if (jumpHeld && isGrounded) {
+    //   this.velocity[1] = JUMP_VELOCITY;
+    // }
 
     const length = Math.hypot(this.velocity[0], this.velocity[2]);
     if (length > 0) {
