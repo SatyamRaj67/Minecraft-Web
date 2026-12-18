@@ -17,9 +17,13 @@ var<uniform> uDebug: DebugUniforms;
 
 // --- GROUP 1: Application-defined Shared State ---
 @group(1) @binding(0)
-var uAlbedo: texture_2d<f32>;
+var uSampler: sampler;
 @group(1) @binding(1)
+var uAlbedo: texture_2d<f32>;
+@group(1) @binding(2)
 var uDepth: texture_depth_2d;
+@group(1) @binding(3)
+var uWireframe: texture_2d<f32>;
 
 // --- GROUP 2:  Lighting and Other Scene Invariants ---
 // --- GROUP 3: Material Bindings ---
@@ -59,23 +63,24 @@ struct FragOut {
 fn fs_main(input: FragIn) -> FragOut {
     var output: FragOut;
 
-    let dimensions = textureDimensions(uAlbedo);
-    let pixel = clamp(
-            vec2<i32>(input.uv * vec2<f32>(dimensions)),
-            vec2<i32>(0, 0),
-            vec2<i32>(dimensions) - vec2<i32>(1, 1),
-        );
-
     switch uDebug.mode {
-        case 0u { output.color = textureLoad(uAlbedo, pixel, 0); }
+        case 0u { output.color = textureSample(uAlbedo, uSampler, input.uv); }
         case 1u {
+            let depthDims = textureDimensions(uDepth);
+            let pixel = clamp(
+                    vec2<i32>(input.uv * vec2<f32>(depthDims)),
+                    vec2<i32>(0, 0),
+                    vec2<i32>(depthDims) - vec2<i32>(1, 1),
+                );
+
             let depth = textureLoad(uDepth, pixel, 0);
             let distance = (uDebug.near * uDebug.far)
                 / (uDebug.far - depth * (uDebug.far - uDebug.near));
             let gray = clamp((distance - uDebug.near) / (uDebug.far - uDebug.near), 0.0, 1.0);
             output.color = vec4f(vec3f(1 - gray), 1.0);
         }
-        default { output.color = textureLoad(uAlbedo, pixel, 0); }
+        case 2u { output.color = textureSample(uWireframe, uSampler, input.uv); }
+        default { output.color = textureSample(uAlbedo, uSampler, input.uv); }
     }
 
     return output;

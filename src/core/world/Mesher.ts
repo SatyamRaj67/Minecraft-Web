@@ -7,7 +7,7 @@ type Vec2 = readonly [number, number];
 export interface MeshData {
   vertices: Float32Array;
   indices: Uint16Array;
-  indexCount: number;
+  wireframeIndices: Uint16Array;
 }
 
 const UVS: readonly Vec2[] = [
@@ -41,10 +41,22 @@ function addQuad(
 }
 
 function createMeshData(vertices: number[], indices: number[]): MeshData {
+  const wireframeIndices: number[] = [];
+
+  for (let i = 0; i < indices.length; i += 6) {
+    const a = indices[i]!;
+    const b = indices[i + 1]!;
+    const c = indices[i + 2]!;
+    const d = indices[i + 5]!;
+
+    wireframeIndices.push(a, b, b, c, c, d, d, a, a, c);
+  }
+
+  const wireframeIndexArray = new Uint16Array(wireframeIndices);
   return {
     vertices: new Float32Array(vertices),
     indices: new Uint16Array(indices),
-    indexCount: indices.length,
+    wireframeIndices: wireframeIndexArray,
   };
 }
 

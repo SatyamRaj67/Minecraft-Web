@@ -1,0 +1,181 @@
+import { Logger } from "../../debug/Logger";
+import type { RenderPass } from "./RenderPass";
+import wireframeWGSLModule from "../shaders/wireframe.wgsl?raw";
+import type Timestamp from "../Timestamp";
+
+export class WireframePass implements RenderPass {
+  readonly name = "WireframePass";
+  lastDrawCallCount = 0;
+
+  private device!: GPUDevice;
+  private format!: GPUTextureFormat;
+  private pipeline!: GPURenderPipeline;
+
+  private frameBindGroup!: GPUBindGroup;
+  private objectBindGroup!: GPUBindGroup;
+
+  private cachedDepthView: GPUTextureView | null = null;
+  private depthBindGroup: GPUBindGroup | null = null;
+
+  private msaaTexture: GPUTexture | null = null;
+  private msaaView: GPUTextureView | null = null;
+
+  private vertexBuffer: GPUBuffer | null = null;
+  private indexBuffer: GPUBuffer | null = null;
+
+  onInit(
+    device: GPUDevice,
+    format: GPUTextureFormat,
+    _timestamp: Timestamp,
+  ): void {
+    this.device = device;
+    this.format = format;
+    this.pipeline = this.buildPipeline(device, format);
+
+    Logger.info(this.name + " initialized");
+  }
+
+  getPipeline(): GPURenderPipeline {
+    return this.pipeline;
+  }
+
+  onResize(w: number, h: number): void {
+    this.msaaTexture?.destroy();
+    this.msaaTexture = this.device.createTexture({
+      label: `${this.name} MSAA Color`,
+      size: { width: w, height: h },
+      sampleCount: 4,
+      format: this.format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    this.msaaView = this.msaaTexture.createView();
+
+    this.cachedDepthView = null;
+    this.depthBindGroup = null;
+  }
+
+  setMesh(vertexBuffer: GPUBuffer, indexBuffer: GPUBuffer): void {
+    this.vertexBuffer = vertexBuffer;
+    this.indexBuffer = indexBuffer;
+  }
+
+  setBindGroups(
+    frameBindGroup: GPUBindGroup,
+    objectBindGroup: GPUBindGroup,
+  ): void {
+    this.frameBindGroup = frameBindGroup;
+    this.objectBindGroup = objectBindGroup;
+  }
+
+  execute(
+    encoder: GPUCommandEncoder,
+    resources: ReadonlyMap<string, GPUTextureView>,
+  ): void {
+    const wireframeView = resources.get("gbuffer_wireframe");
+    const depthView = resources.get("gbuffer_depth");
+
+    if (
+      !wireframeView ||
+      !depthView ||
+      !this.msaaView ||
+      !this.vertexBuffer ||
+      !this.indexBuffer
+    ) {
+      Logger.error(this.name + ": missing required resource views");
+      return;
+    }
+
+    this.lastDrawCallCount = 0;
+
+    if (depthView !== this.cachedDepthView) {
+      this.cachedDepthView = depthView;
+      this.depthBindGroup = this.device.createBindGroup({
+        label: `${this.name} Depth Bind Group`,
+        layout: this.pipeline.getBindGroupLayout(2),
+        entries: [{ binding: 0, resource: depthView }],
+      });
+    }
+
+    const renderPassDescriptor: GPURenderPassDescriptor = {
+      label: `${this.name}`,
+      colorAttachments: [
+        {
+          view: this.msaaView,
+          resolveTarget: wireframeView,
+          loadOp: "clear",
+          storeOp: "discard",
+          clearValue: { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
+        },
+      ],
+    };
+    const pass = encoder.beginRenderPass(renderPassDescriptor);
+    pass.setPipeline(this.pipeline);
+    pass.setBindGroup(0, this.frameBindGroup);
+    pass.setBindGroup(1, this.objectBindGroup);
+    pass.setBindGroup(2, this.depthBindGroup);
+
+    pass.setVertexBuffer(0, this.vertexBuffer);
+    pass.setIndexBuffer(this.indexBuffer, "uint16");
+    pass.drawIndexed(this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT);
+    pass.end();
+
+    this.lastDrawCallCount++;
+  }
+
+  onDestroy(): void {
+    this.msaaTexture?.destroy();
+    this.msaaTexture = null;
+    this.msaaView = null;
+  }
+
+  //   === Private Helper ===
+  private buildPipeline(
+    device: GPUDevice,
+    format: GPUTextureFormat,
+  ): GPURenderPipeline {
+    const shaderModule = device.createShaderModule({
+      label: `${this.name} Shader Module`,
+      code: wireframeWGSLModule,
+    });
+
+    return device.createRenderPipeline({
+      label: `${this.name} Pipeline`,
+      layout: "auto",
+      vertex: {
+        module: shaderModule,
+        entryPoint: "vs_main",
+        buffers: [
+          {
+            arrayStride: 5 * Float32Array.BYTES_PER_ELEMENT, // 5 floats per vertex (position + texcoord)
+            attributes: [
+              {
+                shaderLocation: 0,
+                offset: 0,
+                format: "float32x3", // position
+              },
+            ],
+          },
+        ],
+      },
+      fragment: {
+        module: shaderModule,
+        entryPoint: "fs_main",
+        targets: [
+          {
+            format: format,
+            blend: {
+              color: { operation: "max", srcFactor: "one", dstFactor: "one" },
+              alpha: { operation: "max", srcFactor: "one", dstFactor: "one" },
+            },
+          },
+        ],
+      },
+      primitive: {
+        topology: "line-list",
+      },
+      multisample: {
+        count: 4,
+      },
+    });
+  }
+}

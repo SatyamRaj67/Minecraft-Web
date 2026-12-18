@@ -46,6 +46,8 @@ ul {
 canvas {
   height: 100%;
   width: calc(100% - var(--aside-width));
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 canvas#game-canvas {

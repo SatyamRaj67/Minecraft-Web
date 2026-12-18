@@ -1,3 +1,4 @@
+import { RenderGraph } from "./graph/RenderGraph";
 import { FrameStats } from "../debug/stats/FrameStats";
 import { Logger } from "../debug/Logger";
 import { Player } from "../core/player/Player";
@@ -7,10 +8,12 @@ import { Textures } from "./Textures";
 import type { MeshData } from "../core/world/Mesher";
 import { GPU_COLOR_FORMAT, GPU_DEPTH_FORMAT } from "../gpu/gpuLimits";
 import type { Aside } from "../debug/Aside";
+
 import { GeometryPass } from "./passes/GeometryPass";
-import { createUniformBuffer, type GpuBuffer } from "../gpu/gpuBuffer";
-import { RenderGraph } from "./graph/RenderGraph";
+import { WireframePass } from "./passes/WireframePass";
 import { DebugPass } from "./passes/DebugPass";
+
+import { createUniformBuffer, type GpuBuffer } from "../gpu/gpuBuffer";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -18,6 +21,7 @@ export class Renderer {
   private height: number = 1;
 
   private geometryPass: GeometryPass;
+  private wireframePass: WireframePass;
   private debugPass: DebugPass;
 
   private frameUniformBuffer!: GpuBuffer;
@@ -28,7 +32,7 @@ export class Renderer {
 
   private vertexBuffer!: GPUBuffer;
   private indexBuffer!: GPUBuffer;
-  private indexCount = 0;
+  private wireframeIndexBuffer!: GPUBuffer;
 
   private timestamp!: Timestamp;
   private textures: Textures;
@@ -46,6 +50,7 @@ export class Renderer {
     this.aside = aside;
 
     this.geometryPass = new GeometryPass();
+    this.wireframePass = new WireframePass();
     this.debugPass = new DebugPass();
   }
 
@@ -57,6 +62,7 @@ export class Renderer {
     this.timestamp = new Timestamp(this.device);
 
     this.geometryPass.onInit(this.device, this.format, this.timestamp);
+    this.wireframePass.onInit(this.device, GPU_COLOR_FORMAT, this.timestamp);
     this.debugPass.onInit(this.device, this.format, this.timestamp);
 
     // === Global Buffers ===
@@ -78,6 +84,7 @@ export class Renderer {
     // === Geometry Pass Bind Groups ===
     this.buildBindGroupLayouts();
 
+    this.wireframePass.onResize(width, height);
     this.graph.updateSwapchainSize(width, height);
     Logger.info(`Renderer: initialized ${width}x${height}`);
   }
@@ -85,6 +92,7 @@ export class Renderer {
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;
+    this.wireframePass.onResize(width, height);
     this.graph.updateSwapchainSize(width, height);
 
     Logger.verbose("Renderer", `Resized to ${width}x${height}`);
@@ -104,7 +112,7 @@ export class Renderer {
 
     if (this.aside.isActive) {
       this.aside.previewSlots.forEach((slot, index) => {
-        const handle = `debug_preview_${index}`;
+        const handle = `Debug Preview: ${index}`;
 
         outputs.push({ handle, mode: slot.mode });
         previewViews.set(handle, slot.ctx.getCurrentTexture().createView());
@@ -132,6 +140,10 @@ export class Renderer {
       handle: "gbuffer_depth",
       format: GPU_DEPTH_FORMAT,
     });
+    this.graph.declareResource({
+      handle: "gbuffer_wireframe",
+      format: GPU_COLOR_FORMAT,
+    });
 
     this.graph.addPass({
       name: "GeometryPass",
@@ -139,10 +151,22 @@ export class Renderer {
       reads: [],
       writes: ["gbuffer_albedo", "gbuffer_depth"],
     });
+
+    const needsWireframePass = outputs.some((output) => output.mode === 2);
+
+    if (needsWireframePass) {
+      this.graph.addPass({
+        name: "WireframePass",
+        pass: this.wireframePass,
+        reads: ["gbuffer_depth"],
+        writes: ["gbuffer_wireframe"],
+      });
+    }
+
     this.graph.addPass({
       name: "DebugPass",
       pass: this.debugPass,
-      reads: ["gbuffer_albedo", "gbuffer_depth"],
+      reads: ["gbuffer_albedo", "gbuffer_depth", "gbuffer_wireframe"],
       writes: outputs.map((o) => o.handle),
     });
 
@@ -184,15 +208,24 @@ export class Renderer {
     });
     this.device.queue.writeBuffer(this.indexBuffer, 0, meshData.indices);
 
-    this.indexCount = meshData.indexCount;
-
-    this.geometryPass.setMesh(
-      this.vertexBuffer,
-      this.indexBuffer,
-      this.indexCount,
+    this.wireframeIndexBuffer = this.device.createBuffer({
+      label: "Wireframe Index Buffer",
+      size: meshData.wireframeIndices.byteLength,
+      usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
+    });
+    this.device.queue.writeBuffer(
+      this.wireframeIndexBuffer,
+      0,
+      meshData.wireframeIndices,
     );
 
-    FrameStats.set(FrameStats.KEY.TRIANGLES, this.indexCount / 3);
+    this.geometryPass.setMesh(this.vertexBuffer, this.indexBuffer);
+    this.wireframePass.setMesh(this.vertexBuffer, this.wireframeIndexBuffer);
+
+    FrameStats.set(
+      FrameStats.KEY.TRIANGLES,
+      this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT / 3,
+    );
   }
 
   destroy(): void {
@@ -201,11 +234,13 @@ export class Renderer {
     this.graph.destroy();
     this.texture.destroy();
 
-    this.debugPass.onDestroy();
     this.geometryPass.onDestroy();
+    this.wireframePass.onDestroy();
+    this.debugPass.onDestroy();
 
     this.frameUniformBuffer.destroy();
     this.objectUniformBuffer.destroy();
+    this.wireframeIndexBuffer.destroy();
     Logger.info("Renderer: destroyed");
   }
 
@@ -252,10 +287,36 @@ export class Renderer {
       ],
     });
 
+    const wireframePipeline = this.wireframePass.getPipeline();
+    const wireframeFrameBindGroup = this.device.createBindGroup({
+      label: "Wireframe Frame Bind Group",
+      layout: wireframePipeline.getBindGroupLayout(0),
+      entries: [
+        {
+          binding: 0,
+          resource: { buffer: this.frameUniformBuffer.buffer },
+        },
+      ],
+    });
+    const wireframeObjectBindGroup = this.device.createBindGroup({
+      label: "Wireframe Object Bind Group",
+      layout: wireframePipeline.getBindGroupLayout(1),
+      entries: [
+        {
+          binding: 0,
+          resource: { buffer: this.objectUniformBuffer.buffer },
+        },
+      ],
+    });
+
     this.geometryPass.setBindGroups(
       frameBindGroup,
       objectBindGroup,
       this.textureBindGroup,
+    );
+    this.wireframePass.setBindGroups(
+      wireframeFrameBindGroup,
+      wireframeObjectBindGroup,
     );
 
     Logger.verbose("Renderer", "Bind groups created for GeometryPass");

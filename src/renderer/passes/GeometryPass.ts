@@ -8,7 +8,6 @@ export class GeometryPass implements RenderPass {
   readonly name = "GeometryPass";
   lastDrawCallCount = 0;
 
-  private device!: GPUDevice;
   private pipeline!: GPURenderPipeline;
 
   private frameBindGroup!: GPUBindGroup;
@@ -17,17 +16,15 @@ export class GeometryPass implements RenderPass {
 
   private vertexBuffer: GPUBuffer | null = null;
   private indexBuffer: GPUBuffer | null = null;
-  private indexCount: number = 0;
 
   private timestamp!: Timestamp;
 
   onInit(
-    device: GPUDevice,
+    _device: GPUDevice,
     _format: GPUTextureFormat,
     timestamp: Timestamp,
   ): void {
-    this.device = device;
-    this.pipeline = this.buildPipeline(device);
+    this.pipeline = this.buildPipeline(_device);
     this.timestamp = timestamp;
 
     Logger.info(this.name + " initialized");
@@ -52,11 +49,9 @@ export class GeometryPass implements RenderPass {
   setMesh(
     vertexBuffer: GPUBuffer,
     indexBuffer: GPUBuffer,
-    indexCount: number,
   ): void {
     this.vertexBuffer = vertexBuffer;
     this.indexBuffer = indexBuffer;
-    this.indexCount = indexCount;
   }
 
   execute(
@@ -98,7 +93,7 @@ export class GeometryPass implements RenderPass {
 
     pass.setVertexBuffer(0, this.vertexBuffer);
     pass.setIndexBuffer(this.indexBuffer!, "uint16");
-    pass.drawIndexed(this.indexCount);
+    pass.drawIndexed(this.indexBuffer!.size / Uint16Array.BYTES_PER_ELEMENT);
     pass.end();
   }
 
