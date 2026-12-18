@@ -59,6 +59,16 @@ struct FragOut {
     @location(0) color: vec4<f32>,
 }
 
+fn linearizeDepth(d: f32, near: f32, far: f32) -> f32 {
+    return (near * far) / (far - d * (far - near));
+}
+
+fn sampleLinearDepth(pixel: vec2<i32>, dims: vec2<i32>) -> f32 {
+    let p = clamp(pixel, vec2<i32>(0, 0), dims - vec2<i32>(1, 1));
+    let d = textureLoad(uDepth, p, 0);
+    return linearizeDepth(d, uDebug.near, uDebug.far);
+}
+
 @fragment
 fn fs_main(input: FragIn) -> FragOut {
     var output: FragOut;
@@ -66,18 +76,48 @@ fn fs_main(input: FragIn) -> FragOut {
     switch uDebug.mode {
         case 0u { output.color = textureSample(uAlbedo, uSampler, input.uv); }
         case 1u {
-            let depthDims = textureDimensions(uDepth);
+            // I wanted this to look cool so
+            // ! AI generate code only for 1u (Depth Visualization)
+            let depthDims = vec2<i32>(textureDimensions(uDepth));
             let pixel = clamp(
                     vec2<i32>(input.uv * vec2<f32>(depthDims)),
                     vec2<i32>(0, 0),
-                    vec2<i32>(depthDims) - vec2<i32>(1, 1),
+                    depthDims - vec2<i32>(1, 1),
                 );
 
-            let depth = textureLoad(uDepth, pixel, 0);
-            let distance = (uDebug.near * uDebug.far)
-                / (uDebug.far - depth * (uDebug.far - uDebug.near));
-            let gray = clamp((distance - uDebug.near) / (uDebug.far - uDebug.near), 0.0, 1.0);
-            output.color = vec4f(vec3f(1 - gray), 1.0);
+            let rawDepth = textureLoad(uDepth, pixel, 0);
+
+            if rawDepth >= 0.99999 {
+                // Clean dark background for empty sky
+                output.color = vec4f(0.05, 0.06, 0.08, 1.0);
+            } else {
+                let dC = linearizeDepth(rawDepth, uDebug.near, uDebug.far);
+                let dL = sampleLinearDepth(pixel + vec2<i32>(-1, 0), depthDims);
+                let dR = sampleLinearDepth(pixel + vec2<i32>(1, 0), depthDims);
+                let dU = sampleLinearDepth(pixel + vec2<i32>(0, -1), depthDims);
+                let dD = sampleLinearDepth(pixel + vec2<i32>(0, 1), depthDims);
+
+                // 1. Logarithmic depth remapping so nearby blocks show clear gradients
+                let logT = log2(dC / uDebug.near + 1.0) / log2(uDebug.far / uDebug.near + 1.0);
+                let baseGray = vec3f(1.0 - clamp(logT, 0.0, 1.0));
+
+                // 2. Second derivative of 1/z: 0 on flat faces, spikes on corners & silhouettes
+                // Scale both axes by height * 0.5 so horizontal and vertical edges match aspect ratio
+                let scale = f32(depthDims.y) * 0.5;
+                let lapX = abs(dC / dL + dC / dR - 2.0) * scale;
+                let lapY = abs(dC / dU + dC / dD - 2.0) * scale;
+                let edge = max(lapX, lapY);
+
+                let crease = smoothstep(0.45, 1.4, edge); // Inner 90° cuboid edges
+                let silhouette = smoothstep(4.0, 10.0, edge); // Outer cuboid borders
+
+                let creaseColor = vec3f(0.1, 0.1, 0.1);
+                let borderColor = vec3f(0.1, 0.1, 0.1);
+
+                var col = mix(baseGray, creaseColor, crease * 0.8);
+                col = mix(col, borderColor, silhouette);
+                output.color = vec4f(col, 1.0);
+            }
         }
         case 2u { output.color = textureSample(uWireframe, uSampler, input.uv); }
         default { output.color = textureSample(uAlbedo, uSampler, input.uv); }
