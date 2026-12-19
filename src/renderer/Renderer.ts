@@ -20,6 +20,9 @@ import {
   GeometryMaterialBinding,
   GeometryObjectBinding,
   RenderResource,
+  WireframeFrameBinding,
+  WireframeGroup,
+  WireframeObjectBinding,
 } from "./Constants";
 
 export class Renderer {
@@ -310,20 +313,20 @@ export class Renderer {
     const wireframePipeline = this.wireframePass.getPipeline();
     const wireframeFrameBindGroup = this.device.createBindGroup({
       label: "Wireframe Frame Bind Group",
-      layout: wireframePipeline.getBindGroupLayout(0),
+      layout: wireframePipeline.getBindGroupLayout(WireframeGroup.FRAME),
       entries: [
         {
-          binding: 0,
+          binding: WireframeFrameBinding.UNIFORMS,
           resource: { buffer: this.frameUniformBuffer.buffer },
         },
       ],
     });
     const wireframeObjectBindGroup = this.device.createBindGroup({
       label: "Wireframe Object Bind Group",
-      layout: wireframePipeline.getBindGroupLayout(1),
+      layout: wireframePipeline.getBindGroupLayout(WireframeGroup.OBJECT),
       entries: [
         {
-          binding: 0,
+          binding: WireframeObjectBinding.UNIFORMS,
           resource: { buffer: this.objectUniformBuffer.buffer },
         },
       ],
