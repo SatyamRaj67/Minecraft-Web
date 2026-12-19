@@ -1,9 +1,11 @@
 export const enum RenderResource {
-  SWAPCHAIN = "swapchain",
+  SWAPCHAIN = "Swapchain",
   GBUFFER_ALBEDO = "gbuffer_albedo",
   GBUFFER_NORMAL = "gbuffer_normal",
   GBUFFER_DEPTH = "gbuffer_depth",
   GBUFFER_WIREFRAME = "gbuffer_wireframe",
+  LIT_COLOR = "lit_color",
+  SHADOW_MAP = "shadow_map",
 }
 
 export const enum DebugMode {
@@ -12,6 +14,8 @@ export const enum DebugMode {
   WIREFRAME = 2,
   NORMAL = 3,
   AO = 4,
+  LIT = 5,
+  SHADOW = 6,
 }
 
 export const enum GeometryGroup {
@@ -66,6 +70,8 @@ export const enum DebugInputBinding {
   NORMAL = 2,
   DEPTH = 3,
   WIREFRAME = 4,
+  LIT = 5,
+  SHADOW = 6,
 }
 
 export const enum TerrainAttribute {

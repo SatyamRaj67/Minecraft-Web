@@ -18,6 +18,8 @@ const DEFAULT_SCREENS: DebugScreen[] = [
   { label: "Wireframe", mode: DebugMode.WIREFRAME },
   { label: "Normal", mode: DebugMode.NORMAL },
   { label: "AO", mode: DebugMode.AO },
+  { label: "Lit", mode: DebugMode.LIT },
+  { label: "Shadow", mode: DebugMode.SHADOW },
 ];
 
 export class Aside {
@@ -68,6 +70,9 @@ export class Aside {
     }
     this.ulElement.appendChild(fragment);
     this.syncLabels();
+
+    // Just for debugging
+    this.swap(5)
   }
 
   /**

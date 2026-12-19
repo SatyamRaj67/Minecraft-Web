@@ -47,6 +47,8 @@ export class DebugPass implements RenderPass {
       DebugMode.WIREFRAME,
       DebugMode.NORMAL,
       DebugMode.AO,
+      DebugMode.LIT,
+      DebugMode.SHADOW,
     ]) {
       const buffer = createUniformBuffer(device, 16, `Debug Mode ${mode}`);
       this.setMode(mode, buffer);
@@ -99,9 +101,11 @@ export class DebugPass implements RenderPass {
     const normalView = resources.get(RenderResource.GBUFFER_NORMAL);
     const depthView = resources.get(RenderResource.GBUFFER_DEPTH);
     const wireframeView = resources.get(RenderResource.GBUFFER_WIREFRAME);
+    const shadowView = resources.get(RenderResource.SHADOW_MAP);
+    const litView = resources.get(RenderResource.LIT_COLOR);
 
-    if (!albedoView || !normalView || !depthView || !wireframeView) {
-      Logger.error("DebugPass: missing required resource views");
+    if (!albedoView || !normalView || !depthView || !wireframeView || !shadowView || !litView) {
+      Logger.error(`${this.name}: missing required resource views`);
       return;
     }
 
@@ -117,6 +121,8 @@ export class DebugPass implements RenderPass {
         { binding: DebugInputBinding.NORMAL, resource: normalView },
         { binding: DebugInputBinding.DEPTH, resource: depthView },
         { binding: DebugInputBinding.WIREFRAME, resource: wireframeView },
+        { binding: DebugInputBinding.LIT, resource: litView },
+        { binding: DebugInputBinding.SHADOW, resource: shadowView },
       ],
     });
 

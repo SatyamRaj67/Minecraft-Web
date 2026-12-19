@@ -6,7 +6,11 @@ import { mat4 } from "wgpu-matrix";
 import Timestamp from "./Timestamp";
 import { Textures } from "./Textures";
 import type { MeshData } from "../core/world/mesher/NaiveMesher";
-import { GPU_COLOR_FORMAT, GPU_DEPTH_FORMAT } from "../gpu/gpuLimits";
+import {
+  GPU_COLOR_FORMAT,
+  GPU_DEPTH_FORMAT,
+  GPU_SHADOW_FORMAT,
+} from "../gpu/gpuLimits";
 import type { Aside } from "../debug/Aside";
 
 import { GeometryPass } from "./passes/GeometryPass";
@@ -24,6 +28,8 @@ import {
   WireframeGroup,
   WireframeObjectBinding,
 } from "./Constants";
+import { LightingPass } from "./passes/LightingPass";
+import { SHADOW_MAP_SIZE, ShadowPass } from "./passes/ShadowPass";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -31,7 +37,9 @@ export class Renderer {
   private height: number = 1;
 
   private geometryPass: GeometryPass;
+  private shadowPass: ShadowPass;
   private wireframePass: WireframePass;
+  private lightingPass: LightingPass;
   private debugPass: DebugPass;
 
   private frameUniformBuffer!: GpuBuffer;
@@ -60,7 +68,9 @@ export class Renderer {
     this.aside = aside;
 
     this.geometryPass = new GeometryPass();
+    this.shadowPass = new ShadowPass();
     this.wireframePass = new WireframePass();
+    this.lightingPass = new LightingPass();
     this.debugPass = new DebugPass();
   }
 
@@ -72,7 +82,10 @@ export class Renderer {
     this.timestamp = new Timestamp(this.device);
 
     this.geometryPass.onInit(this.device, this.format, this.timestamp);
+    this.shadowPass.onInit(this.device, GPU_SHADOW_FORMAT, this.timestamp);
     this.wireframePass.onInit(this.device, GPU_COLOR_FORMAT, this.timestamp);
+    this.wireframePass.onResize(width, height);
+    this.lightingPass.onInit(this.device, GPU_COLOR_FORMAT, this.timestamp);
     this.debugPass.onInit(this.device, this.format, this.timestamp);
 
     // === Global Buffers ===
@@ -94,7 +107,6 @@ export class Renderer {
     // === Geometry Pass Bind Groups ===
     this.buildBindGroupLayouts();
 
-    this.wireframePass.onResize(width, height);
     this.graph.updateSwapchainSize(width, height);
     Logger.info(`Renderer: initialized ${width}x${height}`);
   }
@@ -103,6 +115,8 @@ export class Renderer {
     this.width = width;
     this.height = height;
     this.wireframePass.onResize(width, height);
+    this.lightingPass.onResize(width, height);
+    this.debugPass.onResize(width, height);
     this.graph.updateSwapchainSize(width, height);
 
     Logger.verbose("Renderer", `Resized to ${width}x${height}`);
@@ -158,12 +172,26 @@ export class Renderer {
       handle: RenderResource.GBUFFER_WIREFRAME,
       format: GPU_COLOR_FORMAT,
     });
+    this.graph.declareResource({
+      handle: RenderResource.SHADOW_MAP,
+      format: GPU_SHADOW_FORMAT,
+      width: SHADOW_MAP_SIZE,
+      height: SHADOW_MAP_SIZE,
+    });
+    this.graph.declareResource({
+      handle: RenderResource.LIT_COLOR,
+      format: GPU_COLOR_FORMAT,
+    });
 
     this.graph.addPass({
       name: "GeometryPass",
       pass: this.geometryPass,
       reads: [],
-      writes: ["gbuffer_albedo", "gbuffer_normal", "gbuffer_depth"],
+      writes: [
+        RenderResource.GBUFFER_ALBEDO,
+        RenderResource.GBUFFER_NORMAL,
+        RenderResource.GBUFFER_DEPTH,
+      ],
     });
 
     const needsWireframePass = outputs.some((output) => output.mode === 2);
@@ -172,19 +200,40 @@ export class Renderer {
       this.graph.addPass({
         name: "WireframePass",
         pass: this.wireframePass,
-        reads: ["gbuffer_depth"],
-        writes: ["gbuffer_wireframe"],
+        reads: [RenderResource.GBUFFER_DEPTH],
+        writes: [RenderResource.GBUFFER_WIREFRAME],
       });
     }
+
+    this.graph.addPass({
+      name: "ShadowPass",
+      pass: this.shadowPass,
+      reads: [],
+      writes: [RenderResource.SHADOW_MAP],
+    });
+
+    this.graph.addPass({
+      name: "LightingPass",
+      pass: this.lightingPass,
+      reads: [
+        RenderResource.GBUFFER_ALBEDO,
+        RenderResource.GBUFFER_NORMAL,
+        RenderResource.GBUFFER_DEPTH,
+        RenderResource.SHADOW_MAP,
+      ],
+      writes: [RenderResource.LIT_COLOR],
+    });
 
     this.graph.addPass({
       name: "DebugPass",
       pass: this.debugPass,
       reads: [
-        "gbuffer_albedo",
-        "gbuffer_normal",
-        "gbuffer_depth",
-        "gbuffer_wireframe",
+        RenderResource.LIT_COLOR,
+        RenderResource.GBUFFER_ALBEDO,
+        RenderResource.GBUFFER_NORMAL,
+        RenderResource.GBUFFER_DEPTH,
+        RenderResource.GBUFFER_WIREFRAME,
+        RenderResource.SHADOW_MAP,
       ],
       writes: outputs.map((o) => o.handle),
     });
@@ -244,6 +293,7 @@ export class Renderer {
     );
 
     this.geometryPass.setMesh(this.vertexBuffer, this.indexBuffer);
+    this.shadowPass.setMesh(this.vertexBuffer, this.indexBuffer);
     this.wireframePass.setMesh(this.vertexBuffer, this.wireframeIndexBuffer);
   }
 
@@ -255,7 +305,9 @@ export class Renderer {
     this.timestamp.destroy();
 
     this.geometryPass.onDestroy();
+    this.shadowPass.onDestroy();
     this.wireframePass.onDestroy();
+    this.lightingPass.onDestroy();
     this.debugPass.onDestroy();
 
     this.frameUniformBuffer.destroy();
@@ -310,6 +362,14 @@ export class Renderer {
       ],
     });
 
+    const shadowObjectBindGroup = this.device.createBindGroup({
+      label: "Shadow Object Bind Group",
+      layout: this.shadowPass.getPipeline().getBindGroupLayout(1),
+      entries: [
+        { binding: 0, resource: { buffer: this.objectUniformBuffer.buffer } },
+      ],
+    });
+
     const wireframePipeline = this.wireframePass.getPipeline();
     const wireframeFrameBindGroup = this.device.createBindGroup({
       label: "Wireframe Frame Bind Group",
@@ -337,6 +397,7 @@ export class Renderer {
       objectBindGroup,
       this.textureBindGroup,
     );
+    this.shadowPass.setObjectBindGroup(shadowObjectBindGroup);
     this.wireframePass.setBindGroups(
       wireframeFrameBindGroup,
       wireframeObjectBindGroup,
@@ -358,6 +419,26 @@ export class Renderer {
     frameData.set(viewMatrix, 0);
     frameData.set(projectionMatrix, 16);
     this.frameUniformBuffer.write(this.device, frameData);
+
+    const sunDir: readonly [number, number, number] = [0.45, 0.8, 0.35];
+    const cameraPos = this.player.PlayerSnap.position;
+
+    const lightViewProj = this.shadowPass.updateLightMatrix(
+      cameraPos,
+      sunDir,
+      64, // halfExtent: covers 128x128 world units
+      128, // depthHalfExtent: 256x256 world units in depth
+    );
+
+    const viewProj = mat4.multiply(projectionMatrix, viewMatrix);
+    const invViewProj = mat4.invert(viewProj);
+
+    this.lightingPass.setUniforms({
+      invViewProj,
+      lightViewProj,
+      sunDir,
+      cameraPosition: this.player.PlayerSnap.position,
+    });
   }
 
   private buildObjectBuffer(): void {
