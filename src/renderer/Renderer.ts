@@ -5,7 +5,7 @@ import { Player } from "../core/player/Player";
 import { mat4 } from "wgpu-matrix";
 import Timestamp from "./Timestamp";
 import { Textures } from "./Textures";
-import type { MeshData } from "../core/world/Mesher";
+import type { MeshData } from "../core/world/mesher/NaiveMesher";
 import { GPU_COLOR_FORMAT, GPU_DEPTH_FORMAT } from "../gpu/gpuLimits";
 import type { Aside } from "../debug/Aside";
 
@@ -14,6 +14,13 @@ import { WireframePass } from "./passes/WireframePass";
 import { DebugPass } from "./passes/DebugPass";
 
 import { createUniformBuffer, type GpuBuffer } from "../gpu/gpuBuffer";
+import {
+  GeometryFrameBinding,
+  GeometryGroup,
+  GeometryMaterialBinding,
+  GeometryObjectBinding,
+  RenderResource,
+} from "./Constants";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -105,14 +112,14 @@ export class Renderer {
     this.graph.reset();
 
     const outputs: Array<{ handle: string; mode: number }> = [
-      { handle: "swapchain", mode: this.aside.activeMode },
+      { handle: RenderResource.SWAPCHAIN, mode: this.aside.activeMode },
     ];
 
     const previewViews = new Map<string, GPUTextureView>();
 
     if (this.aside.isActive) {
-      this.aside.previewSlots.forEach((slot, index) => {
-        const handle = `Debug Preview: ${index}`;
+      this.aside.previewSlots.forEach((slot) => {
+        const handle = `${slot.label}`;
 
         outputs.push({ handle, mode: slot.mode });
         previewViews.set(handle, slot.ctx.getCurrentTexture().createView());
@@ -129,23 +136,23 @@ export class Renderer {
     this.debugPass.setOutputs(outputs);
 
     this.graph.declareResource({
-      handle: "swapchain",
+      handle: RenderResource.SWAPCHAIN,
       format: this.format,
     });
     this.graph.declareResource({
-      handle: "gbuffer_albedo",
+      handle: RenderResource.GBUFFER_ALBEDO,
       format: GPU_COLOR_FORMAT,
     });
     this.graph.declareResource({
-      handle: "gbuffer_normal",
+      handle: RenderResource.GBUFFER_NORMAL,
       format: GPU_COLOR_FORMAT,
     });
     this.graph.declareResource({
-      handle: "gbuffer_depth",
+      handle: RenderResource.GBUFFER_DEPTH,
       format: GPU_DEPTH_FORMAT,
     });
     this.graph.declareResource({
-      handle: "gbuffer_wireframe",
+      handle: RenderResource.GBUFFER_WIREFRAME,
       format: GPU_COLOR_FORMAT,
     });
 
@@ -195,15 +202,9 @@ export class Renderer {
     if (timestampReadback) {
       void this.timestamp
         .readResults(timestampReadback)
-        .then((timings) => {
-          let measuredPassTotalNs = 0;
-
-          for (const timing of timings) {
-            measuredPassTotalNs += timing.durationNs;
-            FrameStats.set(`gpuPass.${timing.name}Ns`, timing.durationNs);
-          }
-
-          FrameStats.set(FrameStats.KEY.GPU_FRAME_NS, measuredPassTotalNs);
+        .then((timing) => {
+          FrameStats.set(FrameStats.KEY.GPU_FRAME_NS, timing.totalPassNs);
+          FrameStats.setGpuPassTimings(timing.passes);
         })
         .catch((error: unknown) => {
           Logger.warn("Renderer: GPU timestamp readback failed", { error });
@@ -266,10 +267,10 @@ export class Renderer {
 
     const frameBindGroup = this.device.createBindGroup({
       label: "Frame Bind Group",
-      layout: geometryPipeline.getBindGroupLayout(0),
+      layout: geometryPipeline.getBindGroupLayout(GeometryGroup.FRAME),
       entries: [
         {
-          binding: 0,
+          binding: GeometryFrameBinding.UNIFORMS,
           resource: { buffer: this.frameUniformBuffer.buffer },
         },
       ],
@@ -277,10 +278,10 @@ export class Renderer {
 
     const objectBindGroup = this.device.createBindGroup({
       label: "Object Bind Group",
-      layout: geometryPipeline.getBindGroupLayout(1),
+      layout: geometryPipeline.getBindGroupLayout(GeometryGroup.OBJECT),
       entries: [
         {
-          binding: 0,
+          binding: GeometryObjectBinding.UNIFORMS,
           resource: {
             buffer: this.objectUniformBuffer.buffer,
           },
@@ -290,16 +291,19 @@ export class Renderer {
 
     this.textureBindGroup = this.device.createBindGroup({
       label: "Texture Bind Group",
-      layout: geometryPipeline.getBindGroupLayout(3),
+      layout: geometryPipeline.getBindGroupLayout(GeometryGroup.MATERIAL),
       entries: [
         {
-          binding: 0,
+          binding: GeometryMaterialBinding.SAMPLER,
           resource: this.device.createSampler({
             magFilter: "nearest",
             minFilter: "nearest",
           }),
         },
-        { binding: 1, resource: this.texture.createView() },
+        {
+          binding: GeometryMaterialBinding.ALBEDO,
+          resource: this.texture.createView(),
+        },
       ],
     });
 

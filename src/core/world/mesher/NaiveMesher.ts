@@ -1,5 +1,6 @@
-import { Logger } from "../../debug/Logger";
-import { Block, CHUNK_SIZE, type World } from "./World";
+import { Logger } from "../../../debug/Logger";
+import { CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z, FLOATS_PER_VERTEX } from "../../../gpu/gpuLimits";
+import { Block, type World } from "../World";
 
 type Vec3 = readonly [number, number, number];
 type Vec2 = readonly [number, number];
@@ -28,8 +29,6 @@ export interface MeshData {
   indices: Uint16Array;
   wireframeIndices: Uint16Array;
 }
-
-export const FLOATS_PER_VERTEX = 6;
 
 const UVS: readonly Vec2[] = [
   [0, 0],
@@ -197,9 +196,9 @@ export function mesh(world: World): MeshData {
   const indices: number[] = [];
 
   // Walk in Y -> Z -> X order to match (y << 8) | (z << 4) | x indexing layout
-  for (let y = 0; y < CHUNK_SIZE; y++) {
-    for (let z = 0; z < CHUNK_SIZE; z++) {
-      for (let x = 0; x < CHUNK_SIZE; x++) {
+  for (let y = 0; y < CHUNK_SIZE_Y; y++) {
+    for (let z = 0; z < CHUNK_SIZE_Z; z++) {
+      for (let x = 0; x < CHUNK_SIZE_X; x++) {
         if (world.getBlock(x, y, z) === Block.Air) continue;
 
         // Front (+Z)

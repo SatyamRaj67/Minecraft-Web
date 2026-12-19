@@ -3,6 +3,13 @@ import type Timestamp from "../Timestamp";
 import type { RenderPass } from "./RenderPass";
 import debugWGSLModule from "../shaders/debug.wgsl?raw";
 import { createUniformBuffer, GpuBuffer } from "../../gpu/gpuBuffer";
+import {
+  DebugGroup,
+  DebugInputBinding,
+  DebugMode,
+  DebugSettingsBinding,
+  RenderResource,
+} from "../Constants";
 
 export class DebugPass implements RenderPass {
   readonly name = "DebugPass";
@@ -34,7 +41,13 @@ export class DebugPass implements RenderPass {
       minFilter: "linear",
     });
 
-    for (const mode of [0, 1, 2, 3, 4]) {
+    for (const mode of [
+      DebugMode.ALBEDO,
+      DebugMode.DEPTH,
+      DebugMode.WIREFRAME,
+      DebugMode.NORMAL,
+      DebugMode.AO,
+    ]) {
       const buffer = createUniformBuffer(device, 16, `Debug Mode ${mode}`);
       this.setMode(mode, buffer);
     }
@@ -61,8 +74,13 @@ export class DebugPass implements RenderPass {
 
     const bindGroup = this.device.createBindGroup({
       label: `Debug Pass Bind Group ${mode}`,
-      layout: this.pipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: { buffer: buffer.buffer } }],
+      layout: this.pipeline.getBindGroupLayout(DebugGroup.SETTINGS),
+      entries: [
+        {
+          binding: DebugSettingsBinding.UNIFORMS,
+          resource: { buffer: buffer.buffer },
+        },
+      ],
     });
 
     this.debugBuffers.set(mode, buffer);
@@ -77,10 +95,10 @@ export class DebugPass implements RenderPass {
     encoder: GPUCommandEncoder,
     resources: ReadonlyMap<string, GPUTextureView>,
   ): void {
-    const albedoView = resources.get("gbuffer_albedo");
-    const normalView = resources.get("gbuffer_normal");
-    const depthView = resources.get("gbuffer_depth");
-    const wireframeView = resources.get("gbuffer_wireframe");
+    const albedoView = resources.get(RenderResource.GBUFFER_ALBEDO);
+    const normalView = resources.get(RenderResource.GBUFFER_NORMAL);
+    const depthView = resources.get(RenderResource.GBUFFER_DEPTH);
+    const wireframeView = resources.get(RenderResource.GBUFFER_WIREFRAME);
 
     if (!albedoView || !normalView || !depthView || !wireframeView) {
       Logger.error("DebugPass: missing required resource views");
@@ -89,13 +107,16 @@ export class DebugPass implements RenderPass {
 
     const textureBindGroup = this.device.createBindGroup({
       label: "Debug Pass Texture Bind Group",
-      layout: this.pipeline.getBindGroupLayout(1),
+      layout: this.pipeline.getBindGroupLayout(DebugGroup.INPUTS),
       entries: [
-        { binding: 0, resource: this.linearSampler },
-        { binding: 1, resource: albedoView },
-        { binding: 2, resource: normalView },
-        { binding: 3, resource: depthView },
-        { binding: 4, resource: wireframeView },
+        {
+          binding: DebugInputBinding.SAMPLER,
+          resource: this.linearSampler,
+        },
+        { binding: DebugInputBinding.ALBEDO, resource: albedoView },
+        { binding: DebugInputBinding.NORMAL, resource: normalView },
+        { binding: DebugInputBinding.DEPTH, resource: depthView },
+        { binding: DebugInputBinding.WIREFRAME, resource: wireframeView },
       ],
     });
 
@@ -127,7 +148,7 @@ export class DebugPass implements RenderPass {
       const pass = this.timestamp.beginRenderPass(
         encoder,
         renderPassDescriptor,
-        `${this.name}: ${handle}`,
+        `Debug: ${handle}`,
       );
       pass.setPipeline(this.pipeline);
       pass.setBindGroup(0, debugBindGroup);

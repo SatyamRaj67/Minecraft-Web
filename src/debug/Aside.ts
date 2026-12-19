@@ -1,4 +1,5 @@
 import type { InputManager } from "../core/input/InputManager";
+import { DebugMode } from "../renderer/Constants";
 import { Logger } from "./Logger";
 
 interface DebugScreen {
@@ -12,11 +13,11 @@ interface Slot {
 }
 
 const DEFAULT_SCREENS: DebugScreen[] = [
-  { label: "Color", mode: 0 },
-  { label: "Depth", mode: 1 },
-  { label: "Wireframe", mode: 2 },
-  { label: "Normal", mode: 3 },
-  { label: "AO", mode: 4 },
+  { label: "Albedo", mode: DebugMode.ALBEDO },
+  { label: "Depth", mode: DebugMode.DEPTH },
+  { label: "Wireframe", mode: DebugMode.WIREFRAME },
+  { label: "Normal", mode: DebugMode.NORMAL },
+  { label: "AO", mode: DebugMode.AO },
 ];
 
 export class Aside {
@@ -84,10 +85,15 @@ export class Aside {
     return this.screens.map((s) => s.mode);
   }
 
-  get previewSlots(): Array<{ ctx: GPUCanvasContext; mode: number }> {
+  get previewSlots(): Array<{
+    ctx: GPUCanvasContext;
+    mode: number;
+    label: String;
+  }> {
     return this.slots.map((slot, index) => ({
       ctx: slot.ctx,
       mode: this.screens[index + 1]?.mode ?? 0,
+      label: this.screens[index + 1]?.label ?? "Unnamed",
     }));
   }
 

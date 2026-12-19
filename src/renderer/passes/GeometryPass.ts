@@ -1,9 +1,18 @@
 import { Logger } from "../../debug/Logger";
-import { GPU_COLOR_FORMAT, GPU_DEPTH_FORMAT } from "../../gpu/gpuLimits";
+import {
+  GPU_COLOR_FORMAT,
+  GPU_DEPTH_FORMAT,
+  TERRAIN_VERTEX_STRIDE_BYTES,
+} from "../../gpu/gpuLimits";
 import type { RenderPass } from "./RenderPass";
 import geometryWGSLModule from "../shaders/geometry.wgsl?raw";
 import type Timestamp from "../Timestamp";
-import { FLOATS_PER_VERTEX } from "../../core/world/Mesher";
+import {
+  GeometryGroup,
+  RenderResource,
+  TerrainAttribute,
+  TerrainVertexLayout,
+} from "../Constants";
 
 export class GeometryPass implements RenderPass {
   readonly name = "GeometryPass";
@@ -57,9 +66,9 @@ export class GeometryPass implements RenderPass {
     encoder: GPUCommandEncoder,
     resources: ReadonlyMap<string, GPUTextureView>,
   ): void {
-    const albedoView = resources.get("gbuffer_albedo");
-    const normalView = resources.get("gbuffer_normal");
-    const depthView = resources.get("gbuffer_depth");
+    const albedoView = resources.get(RenderResource.GBUFFER_ALBEDO);
+    const normalView = resources.get(RenderResource.GBUFFER_NORMAL);
+    const depthView = resources.get(RenderResource.GBUFFER_DEPTH);
 
     if (
       !albedoView ||
@@ -106,9 +115,9 @@ export class GeometryPass implements RenderPass {
     );
     pass.setPipeline(this.pipeline);
 
-    pass.setBindGroup(0, this.frameBindGroup);
-    pass.setBindGroup(1, this.objectBindGroup);
-    pass.setBindGroup(3, this.materialBindGroup);
+    pass.setBindGroup(GeometryGroup.FRAME, this.frameBindGroup);
+    pass.setBindGroup(GeometryGroup.MATERIAL, this.materialBindGroup);
+    pass.setBindGroup(GeometryGroup.OBJECT, this.objectBindGroup);
 
     pass.setVertexBuffer(0, this.vertexBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
@@ -137,21 +146,21 @@ export class GeometryPass implements RenderPass {
         entryPoint: "vs_main",
         buffers: [
           {
-            arrayStride: FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT, // 6 floats per vertex (position + texcoord + normal + packed (AO + face))
+            arrayStride: TERRAIN_VERTEX_STRIDE_BYTES,
             attributes: [
               {
-                shaderLocation: 0,
-                offset: 0,
+                shaderLocation: TerrainAttribute.POSITION_LOCATION,
+                offset: TerrainVertexLayout.POSITION_OFFSET_BYTES,
                 format: "float32x3", // position
               },
               {
-                shaderLocation: 1,
-                offset: 3 * Float32Array.BYTES_PER_ELEMENT,
+                shaderLocation: TerrainAttribute.TEXCOORD_LOCATION,
+                offset: TerrainVertexLayout.TEXCOORD_OFFSET_BYTES,
                 format: "float32x2", // texcoord
               },
               {
-                shaderLocation: 2,
-                offset: 5 * Float32Array.BYTES_PER_ELEMENT,
+                shaderLocation: TerrainAttribute.PACKED_NL_LOCATION,
+                offset: TerrainVertexLayout.PACKED_NL_OFFSET_BYTES,
                 format: "uint32", // packed (AO + face)
               },
             ],

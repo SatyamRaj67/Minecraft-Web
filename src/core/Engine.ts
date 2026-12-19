@@ -7,7 +7,7 @@ import { Renderer } from "../renderer/Renderer";
 import { InputManager } from "./input/InputManager";
 import { Player } from "./player/Player";
 import { World } from "./world/World";
-import { mesh } from "./world/Mesher";
+import { mesh } from "./world/mesher/NaiveMesher";
 import { Aside } from "../debug/Aside";
 
 export interface EngineConfig {

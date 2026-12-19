@@ -191,6 +191,74 @@ export class DebugOverlay {
 
       y += lineH;
     }
+
+    // === GPU Pass Breakdown Panel ===
+    if (frameSnap.gpuPasses.length > 0) {
+      const gpuPanelY = padY + panelH + 8;
+      const headerH = lineH;
+      const barW = 54;
+
+      const gpuPanelW = 290;
+      const gpuPanelH = headerH + frameSnap.gpuPasses.length * lineH + padY * 2;
+
+      const totalPassNs = frameSnap.gpuPasses.reduce(
+        (sum, pass) => sum + pass.rawDurationNs,
+        0,
+      );
+
+      ctx.fillStyle = PANEL_BG;
+      ctx.beginPath();
+      ctx.roundRect(padX, gpuPanelY, gpuPanelW, gpuPanelH, 4);
+      ctx.fill();
+
+      let py = gpuPanelY + lineH;
+
+      // Header
+      ctx.fillStyle = COLOR_GREY;
+      ctx.fillText("GPU Passes", padX + 8, py);
+      ctx.fillStyle = COLOR_WHITE;
+      ctx.fillText(
+        this.frameStr(totalPassNs, "ns", "ms"),
+        padX + gpuPanelW - 80,
+        py,
+      );
+
+      // Subtle divider
+      ctx.strokeStyle = "#ffffff22";
+      ctx.beginPath();
+      ctx.moveTo(padX + 8, py + 5);
+      ctx.lineTo(padX + gpuPanelW - 8, py + 8);
+      ctx.stroke();
+
+      py += lineH + 4;
+
+      for (const pass of frameSnap.gpuPasses) {
+        const share = totalPassNs > 0 ? pass.smoothDurationNs / totalPassNs : 0;
+        const label = this.truncateStr(pass.label, 20);
+
+        // Pass Label
+        ctx.fillStyle = COLOR_GREY;
+        ctx.fillText(label, padX + 8, py);
+
+        // Mini-bar
+        const barX = padX + 150;
+        const barY = py - 9;
+
+        ctx.fillStyle = "#ffffff22";
+        ctx.fillRect(barX, barY, barW, 8);
+        ctx.fillStyle = this.frameColor(pass.smoothDurationNs, "ns");
+        ctx.fillRect(barX, barY, Math.max(1, Math.round(barW * share)), 8);
+
+        ctx.fillStyle = COLOR_WHITE;
+        ctx.fillText(
+          this.frameStr(pass.smoothDurationNs, "ns"),
+          padX + gpuPanelW - 80,
+          py,
+        );
+
+        py += lineH;
+      }
+    }
   }
 
   destroy(): void {
@@ -257,5 +325,11 @@ export class DebugOverlay {
     if (ms < FRAME_MS_GREEN) return COLOR_GREEN;
     if (ms < FRAME_MS_YELLOW) return COLOR_YELLOW;
     return COLOR_RED;
+  }
+
+  private truncateStr(label: string, maxLength: number): string {
+    if (label.length <= maxLength) return label;
+
+    return label.slice(0, maxLength - 1) + "...";
   }
 }

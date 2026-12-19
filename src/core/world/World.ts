@@ -1,5 +1,9 @@
-export const CHUNK_SIZE = 16;
-export const CHUNK_VOLUME = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE; // 4096
+import {
+  CHUNK_SIZE_X,
+  CHUNK_SIZE_Y,
+  CHUNK_SIZE_Z,
+  CHUNK_VOLUME,
+} from "../../gpu/gpuLimits";
 
 export type BlockId = (typeof Block)[keyof typeof Block];
 export const Block = {
@@ -40,11 +44,11 @@ export class World {
   getBlock(x: number, y: number, z: number): BlockId {
     if (
       x < 0 ||
-      x >= CHUNK_SIZE ||
+      x >= CHUNK_SIZE_X ||
       y < 0 ||
-      y >= CHUNK_SIZE ||
+      y >= CHUNK_SIZE_Y ||
       z < 0 ||
-      z >= CHUNK_SIZE
+      z >= CHUNK_SIZE_Z
     ) {
       return Block.Air;
     }
@@ -63,11 +67,11 @@ export class World {
   setBlock(x: number, y: number, z: number, block: BlockId): void {
     if (
       x < 0 ||
-      x >= CHUNK_SIZE ||
+      x >= CHUNK_SIZE_X ||
       y < 0 ||
-      y >= CHUNK_SIZE ||
+      y >= CHUNK_SIZE_Y ||
       z < 0 ||
-      z >= CHUNK_SIZE
+      z >= CHUNK_SIZE_Z
     ) {
       return;
     }
@@ -100,7 +104,7 @@ export class World {
    * @returns void
    */
   fillLayer(y: number, block: BlockId): void {
-    if (y < 0 || y >= CHUNK_SIZE) return;
+    if (y < 0 || y >= CHUNK_SIZE_Y) return;
     this.blocks.fill(block, y << 8, (y + 1) << 8);
   }
 

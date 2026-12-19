@@ -11,6 +11,7 @@
 import { assert } from "../../debug/Assert";
 import { Logger } from "../../debug/Logger";
 import { FrameStats } from "../../debug/stats/FrameStats";
+import { RenderResource } from "../Constants";
 import type { RenderPass } from "../passes/RenderPass";
 
 /**
@@ -233,7 +234,7 @@ export class RenderGraph {
 
     // Build resource views
     const resourceViews = new Map<ResourceHandle, GPUTextureView>();
-    resourceViews.set("swapchain", swapTarget);
+    resourceViews.set(RenderResource.SWAPCHAIN, swapTarget);
 
     for (const [handle, decl] of externalTargets) {
       resourceViews.set(handle, decl);
@@ -260,8 +261,14 @@ export class RenderGraph {
       }
 
       node.pass.execute(encoder, resourceViews);
-      FrameStats.increment(FrameStats.KEY.DRAW_CALLS, node.pass.lastDrawCallCount ?? 0);
-      FrameStats.increment(FrameStats.KEY.TRIANGLES, node.pass.lastTriangleCount ?? 0);
+      FrameStats.increment(
+        FrameStats.KEY.DRAW_CALLS,
+        node.pass.lastDrawCallCount ?? 0,
+      );
+      FrameStats.increment(
+        FrameStats.KEY.TRIANGLES,
+        node.pass.lastTriangleCount ?? 0,
+      );
       if (__DEV__) {
         this.device.popErrorScope().then((err) => {
           if (err)

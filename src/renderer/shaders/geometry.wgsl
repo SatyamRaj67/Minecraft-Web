@@ -7,20 +7,16 @@ struct ObjectUniforms {
     modelMatrix: mat4x4<f32>,
 }
 
-// --- GROUP 0: Core Per-draw Engine State---
 @group(0) @binding(0)
 var<uniform> uFrame: FrameUniforms;
 
-// --- GROUP 1: Application-defined Shared State ---
 @group(1) @binding(0)
-var<uniform> uObject: ObjectUniforms;
-
-// --- GROUP 2:  Lighting and Other Scene Invariants ---
-// --- GROUP 3: Material Bindings ---
-@group(3) @binding(0)
 var uSample: sampler;
-@group(3) @binding(1)
+@group(1) @binding(1)
 var uTexture: texture_2d<f32>;
+
+@group(2) @binding(0)
+var<uniform> uObject: ObjectUniforms;
 
 struct VertIn {
     @location(0) position: vec3<f32>,

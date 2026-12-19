@@ -2,7 +2,15 @@ import { Logger } from "../../debug/Logger";
 import type { RenderPass } from "./RenderPass";
 import wireframeWGSLModule from "../shaders/wireframe.wgsl?raw";
 import type Timestamp from "../Timestamp";
-import { FLOATS_PER_VERTEX } from "../../core/world/Mesher";
+import { TERRAIN_VERTEX_STRIDE_BYTES } from "../../gpu/gpuLimits";
+import {
+  RenderResource,
+  TerrainAttribute,
+  TerrainVertexLayout,
+  WIRE_FRAME_SAMPLE_COUNT,
+  WireframeDepthBinding,
+  WireframeGroup,
+} from "../Constants";
 
 export class WireframePass implements RenderPass {
   readonly name = "WireframePass";
@@ -47,7 +55,7 @@ export class WireframePass implements RenderPass {
     this.msaaTexture = this.device.createTexture({
       label: `${this.name} MSAA Color`,
       size: { width: w, height: h },
-      sampleCount: 4,
+      sampleCount: WIRE_FRAME_SAMPLE_COUNT,
       format: this.format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT,
     });
@@ -74,8 +82,8 @@ export class WireframePass implements RenderPass {
     encoder: GPUCommandEncoder,
     resources: ReadonlyMap<string, GPUTextureView>,
   ): void {
-    const wireframeView = resources.get("gbuffer_wireframe");
-    const depthView = resources.get("gbuffer_depth");
+    const wireframeView = resources.get(RenderResource.GBUFFER_WIREFRAME);
+    const depthView = resources.get(RenderResource.GBUFFER_DEPTH);
 
     if (
       !wireframeView ||
@@ -94,8 +102,10 @@ export class WireframePass implements RenderPass {
       this.cachedDepthView = depthView;
       this.depthBindGroup = this.device.createBindGroup({
         label: `${this.name} Depth Bind Group`,
-        layout: this.pipeline.getBindGroupLayout(2),
-        entries: [{ binding: 0, resource: depthView }],
+        layout: this.pipeline.getBindGroupLayout(WireframeGroup.DEPTH),
+        entries: [
+          { binding: WireframeDepthBinding.TEXTURE, resource: depthView },
+        ],
       });
     }
 
@@ -117,9 +127,9 @@ export class WireframePass implements RenderPass {
       this.name,
     );
     pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.frameBindGroup);
-    pass.setBindGroup(1, this.objectBindGroup);
-    pass.setBindGroup(2, this.depthBindGroup);
+    pass.setBindGroup(WireframeGroup.FRAME, this.frameBindGroup);
+    pass.setBindGroup(WireframeGroup.OBJECT, this.objectBindGroup);
+    pass.setBindGroup(WireframeGroup.DEPTH, this.depthBindGroup);
 
     pass.setVertexBuffer(0, this.vertexBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
@@ -153,11 +163,11 @@ export class WireframePass implements RenderPass {
         entryPoint: "vs_main",
         buffers: [
           {
-            arrayStride: FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT, // 6 floats per vertex (position + texcoord + normal)
+            arrayStride: TERRAIN_VERTEX_STRIDE_BYTES,
             attributes: [
               {
-                shaderLocation: 0,
-                offset: 0,
+                shaderLocation: TerrainAttribute.POSITION_LOCATION,
+                offset: TerrainVertexLayout.POSITION_OFFSET_BYTES,
                 format: "float32x3", // position
               },
             ],
@@ -181,7 +191,7 @@ export class WireframePass implements RenderPass {
         topology: "line-list",
       },
       multisample: {
-        count: 4,
+        count: WIRE_FRAME_SAMPLE_COUNT,
       },
     });
   }
