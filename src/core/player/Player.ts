@@ -8,7 +8,7 @@ const MOUSE_SENSITIVITY = 0.15;
 const MAX_PITCH = 89;
 
 // const JUMP_VELOCITY = 10;
-const GRAVITY = -36;
+// const GRAVITY = -36;
 
 export class Player {
   position: [number, number, number];
