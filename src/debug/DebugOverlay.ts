@@ -105,6 +105,9 @@ export class DebugOverlay {
 
     const K = FrameStats.KEY;
 
+    const totalFrameTime =
+      (smooth[K.CPU_FRAME_MS] ?? 0) + (smooth[K.GPU_FRAME_NS] ?? 0) / 1_000_000;
+
     const leftLines: Array<{ label: string; value: string; color?: string }> = [
       { label: "Frame", value: `#${frameSnap.frameNumber}`, color: COLOR_GREY },
       {
@@ -124,17 +127,14 @@ export class DebugOverlay {
       },
       {
         label: "Total",
-        value: this.frameStr(
-          (smooth[K.CPU_FRAME_MS] ?? 0) +
-            (smooth[K.GPU_FRAME_NS] ?? 0) / 1_000_000, // ms
-          "ms",
-          "ms",
-        ),
-        color: this.frameColor(
-          (smooth[K.CPU_FRAME_MS] ?? 0) +
-            (smooth[K.GPU_FRAME_NS] ?? 0) / 1_000_000, // ms
-          "ms",
-        ),
+        value:
+          this.frameStr(totalFrameTime, "ms", "ms") +
+          " " +
+          this.fpsStr(
+            smooth[K.FRAME_DELTA_MS] ? 1000 / (smooth[K.FRAME_DELTA_MS] ?? 0) : 0,
+          ) +
+          " FPS",
+        color: this.frameColor(totalFrameTime, "ms"), // ms
       },
       {
         label: "Draw Calls",

@@ -25,6 +25,7 @@ export class World {
     this.fillLayer(0, Block.Deepslate);
     this.fillBox(4, 1, 4, 8, 3, 8, Block.Deepslate);
     this.fillBox(6, 1, 8, 8, 2, 10, Block.Deepslate);
+    this.fillBox(8, 1, 8, 9, 8, 9, Block.Deepslate);
 
     this.chunkGenTime = performance.now() - startTimestamp;
   }
