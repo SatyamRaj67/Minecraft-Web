@@ -130,9 +130,7 @@ export class DebugOverlay {
         value:
           this.frameStr(totalFrameTime, "ms", "ms") +
           " " +
-          this.fpsStr(
-            smooth[K.FRAME_DELTA_MS] ? 1000 / (smooth[K.FRAME_DELTA_MS] ?? 0) : 0,
-          ) +
+          this.fpsStr(totalFrameTime) +
           " FPS",
         color: this.frameColor(totalFrameTime, "ms"), // ms
       },
