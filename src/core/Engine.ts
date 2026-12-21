@@ -68,6 +68,7 @@ export class Engine {
     const debugPanels = new DebugPanels(this.debugOverlay);
     debugPanels.PlayerPlugin(this.player);
     debugPanels.WorldPlugin(this.world);
+    debugPanels.LightingPlugin();
 
     // === Canvas Resize Observer ===
     const resizeObserver = new ResizeObserver(() => {

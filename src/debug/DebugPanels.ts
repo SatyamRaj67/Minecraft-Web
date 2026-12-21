@@ -4,12 +4,21 @@ import {
 } from "./DebugOverlay";
 import type { Player } from "../core/player/Player";
 import type { Chunk } from "../core/world/Chunk";
+import {
+  defaultRenderSettings,
+  renderSettings,
+} from "../renderer/RenderSettings";
+import type { FolderApi } from "tweakpane";
 
 export class DebugPanels {
   private overlay: DebugOverlay;
 
+  private verboseFolder: FolderApi;
+
   constructor(overlay: DebugOverlay) {
     this.overlay = overlay;
+
+    this.verboseFolder = this.overlay.addFolder("Verbose", false);
   }
 
   PlayerPlugin(player: Player, expanded: boolean = false): void {
@@ -18,7 +27,10 @@ export class DebugPanels {
       rotation: "(0.0°, 0.0°)",
     };
 
-    const folder = this.overlay.addFolder("Player", expanded);
+    const folder = this.verboseFolder.addFolder({
+      title: "Player",
+      expanded: expanded,
+    });
     folder.addBinding(state, "position", {
       readonly: true,
       label: "Position",
@@ -42,7 +54,10 @@ export class DebugPanels {
       chunkGen: "0.00 ms",
     };
 
-    const folder = this.overlay.addFolder("World", expanded);
+    const folder = this.verboseFolder.addFolder({
+      title: "World",
+      expanded: expanded,
+    });
     folder.addBinding(state, "chunkGen", {
       readonly: true,
       label: "Chunk Gen",
@@ -52,6 +67,93 @@ export class DebugPanels {
     this.overlay.addPlugin(() => {
       const snap = world.worldSnapshot();
       state.chunkGen = `${snap.chunkGenTime.toFixed(2)} ms`;
+    });
+  }
+
+  LightingPlugin(expanded: boolean = false): void {
+    const folder = this.overlay.addFolder("Lighting", expanded);
+
+    const sunAndShadowFolder = folder.addFolder({
+      title: "Sun & Shadows",
+    });
+    const sunAndShadowTabs = sunAndShadowFolder.addTab({
+      pages: [{ title: "Sun" }, { title: "Shadows" }],
+    });
+    const sunFolder = sunAndShadowTabs.pages[0]!;
+    const shadowFolder = sunAndShadowTabs.pages[1]!;
+
+    sunFolder.addBinding(renderSettings, "sun", {
+      label: "Sun Az & El",
+      x: { min: 0, max: 360 },
+      y: { min: 1, max: 89 },
+    });
+    sunFolder.addBinding(renderSettings, "sunIntensity", {
+      label: "Sun Intensity",
+      min: 0,
+      max: 3,
+    });
+    sunFolder.addBinding(renderSettings, "sunColor", {
+      label: "Sun Color",
+      color: { type: "float" },
+    });
+
+    shadowFolder.addBinding(renderSettings, "shadowNormalBias", {
+      label: "Shadow Bias",
+      min: 0,
+      max: 0.2,
+    });
+    shadowFolder.addBinding(renderSettings, "shadowStrength", {
+      label: "Shadow Streng",
+      min: 0,
+      max: 1,
+    });
+    shadowFolder.addBinding(renderSettings, "shadowHalfExtent", {
+      label: "Shadow Range",
+      min: 16,
+      max: 160,
+    });
+
+    const colorFolder = folder.addFolder({
+      title: "Colors",
+    });
+    colorFolder.addBinding(renderSettings, "skyColor", {
+      label: "Sky Color",
+      color: { type: "float" },
+    });
+    colorFolder.addBinding(renderSettings, "groundColor", {
+      label: "Ground Color",
+      color: { type: "float" },
+    });
+
+    const ambientAndFogFolder = colorFolder.addTab({
+      pages: [{ title: "Ambient" }, { title: "Fog" }],
+    });
+    const ambientFolder = ambientAndFogFolder.pages[0]!;
+    const fogFolder = ambientAndFogFolder.pages[1]!;
+    ambientFolder.addBinding(renderSettings, "ambientIntensity", {
+      label: "Ambient",
+      min: 0,
+      max: 1.5,
+    });
+    ambientFolder.addBinding(renderSettings, "aoStrength", {
+      label: "AO Strength",
+      min: 0,
+      max: 1,
+    });
+    fogFolder.addBinding(renderSettings, "fogStart", {
+      label: "Fog Start",
+      min: 10,
+      max: 300,
+    });
+    fogFolder.addBinding(renderSettings, "fogEnd", {
+      label: "Fog End",
+      min: 20,
+      max: 600,
+    });
+
+    folder.addButton({ title: "Reset Defaults" }).on("click", () => {
+      Object.assign(renderSettings, defaultRenderSettings());
+      folder.refresh();
     });
   }
 }

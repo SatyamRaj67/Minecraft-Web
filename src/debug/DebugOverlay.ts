@@ -63,36 +63,40 @@ export class DebugOverlay {
     const perfFolder = this.pane.addFolder({
       title: "Performance",
     });
-    perfFolder.addBinding(this.stats, "frame", {
+    const perfTabs = perfFolder.addTab({
+      pages: [{ title: "Frame" }, { title: "GPU" }],
+    });
+    perfTabs.pages[0]!.addBinding(this.stats, "frame", {
       readonly: true,
       label: "Frame",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-    perfFolder.addBinding(this.stats, "fps", {
+    perfTabs.pages[0]!.addBinding(this.stats, "fps", {
       readonly: true,
       label: "FPS",
       view: "graph",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-    perfFolder.addBinding(this.stats, "cpu", {
+    perfTabs.pages[0]!.addBinding(this.stats, "cpu", {
       readonly: true,
       label: "CPU",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-    perfFolder.addBinding(this.stats, "gpu", {
+    perfTabs.pages[0]!.addBinding(this.stats, "gpu", {
       readonly: true,
       label: "GPU",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-    perfFolder.addBinding(this.stats, "total", {
+    perfTabs.pages[0]!.addBinding(this.stats, "total", {
       readonly: true,
       label: "TOTAL",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
 
     // === GPU Passes Folder ===
-    const gpuFolder = this.pane.addFolder({
+    const gpuFolder = perfFolder.addFolder({
       title: "GPU Passes",
+      expanded: false,
     });
     gpuFolder.addBinding(this.graphs, "gpuMs", {
       readonly: true,
@@ -103,10 +107,15 @@ export class DebugOverlay {
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
 
-    // === Render Folder ===
-    const renderFolder = this.pane.addFolder({
-      title: "Render",
+    // === Render & Memory Folder ===
+    const renderAndMemoryFolder = this.pane.addFolder({
+      title: "Render & Memory",
     });
+    const renderAndMemoryTabs = renderAndMemoryFolder.addTab({
+      pages: [{ title: "Render" }, { title: "Memory" }],
+    });
+    const renderFolder = renderAndMemoryTabs.pages[0]!;
+    const memoryFolder = renderAndMemoryTabs.pages[1]!;
     renderFolder.addBinding(this.stats, "drawCalls", {
       readonly: true,
       label: "Draw Calls",
@@ -116,12 +125,6 @@ export class DebugOverlay {
       readonly: true,
       label: "Triangles",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
-    });
-
-    // === Memory Folder ===
-    const memoryFolder = this.pane.addFolder({
-      title: "Memory",
-      expanded: false,
     });
     memoryFolder.addBinding(this.stats, "vram", {
       readonly: true,

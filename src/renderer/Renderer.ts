@@ -31,6 +31,7 @@ import {
 import { LightingPass } from "./passes/LightingPass";
 import { SHADOW_MAP_SIZE, ShadowPass } from "./passes/ShadowPass";
 import { globalBus, type Unsubscribe } from "../core/events/EventBus";
+import { getSunDir, renderSettings } from "./RenderSettings";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -434,14 +435,14 @@ export class Renderer {
     frameData.set(projectionMatrix, 16);
     this.frameUniformBuffer.write(this.device, frameData);
 
-    const sunDir: readonly [number, number, number] = [0.45, 0.8, 0.35];
+    const sunDir: readonly [number, number, number] = getSunDir(renderSettings);
     const cameraPos = this.player.PlayerSnap.position;
 
     const lightViewProj = this.shadowPass.updateLightMatrix(
       cameraPos,
       sunDir,
-      64, // halfExtent: covers 128x128 world units
-      128, // depthHalfExtent: 256x256 world units in depth
+      renderSettings.shadowHalfExtent, // halfExtent: covers 128x128 world units
+      renderSettings.shadowHalfExtent * 2, // depthHalfExtent: 256x256 world units in depth
     );
 
     const viewProj = mat4.multiply(projectionMatrix, viewMatrix);
@@ -450,8 +451,18 @@ export class Renderer {
     this.lightingPass.setUniforms({
       invViewProj,
       lightViewProj,
-      sunDir,
       cameraPosition: this.player.PlayerSnap.position,
+      sunDir,
+      sunIntensity: renderSettings.sunIntensity,
+      sunColor: [renderSettings.sunColor.r, renderSettings.sunColor.g, renderSettings.sunColor.b],
+      ambientIntensity: renderSettings.ambientIntensity,
+      skyColor: [renderSettings.skyColor.r, renderSettings.skyColor.g, renderSettings.skyColor.b],
+      groundColor: [renderSettings.groundColor.r, renderSettings.groundColor.g, renderSettings.groundColor.b],
+      aoStrength: renderSettings.aoStrength,
+      shadowNormalBias: renderSettings.shadowNormalBias,
+      shadowStrength: renderSettings.shadowStrength,
+      fogStart: renderSettings.fogStart,
+      fogEnd: renderSettings.fogEnd,
     });
   }
 
