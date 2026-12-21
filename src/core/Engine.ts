@@ -6,9 +6,11 @@ import { GPUContext } from "../gpu/gpuContext";
 import { Renderer } from "../renderer/Renderer";
 import { InputManager } from "./input/InputManager";
 import { Player } from "./player/Player";
-import { World } from "./world/World";
+import { Chunk } from "./world/Chunk";
 import { mesh } from "./world/mesher/NaiveMesher";
 import { Aside } from "../debug/Aside";
+import { globalBus } from "./events/EventBus";
+import { DebugPanels } from "../debug/DebugPanels";
 
 export interface EngineConfig {
   canvas: HTMLCanvasElement;
@@ -27,7 +29,7 @@ export class Engine {
   private aside!: Aside;
   private debugOverlay!: DebugOverlay;
 
-  private world!: World;
+  private world!: Chunk;
 
   private renderer!: Renderer;
 
@@ -43,15 +45,10 @@ export class Engine {
     this.inputManager = new InputManager(config.canvas);
     this.player = new Player(this.inputManager);
 
-    this.world = new World(gpu.device);
+    this.world = new Chunk();
 
     // === Aside ===
-    this.aside = new Aside(
-      config.aside,
-      this.inputManager,
-      gpu.device,
-      gpu.format,
-    );
+    this.aside = new Aside(config.aside, gpu.device, gpu.format);
 
     // ===  Renderer ===
     this.renderer = new Renderer(
@@ -67,16 +64,10 @@ export class Engine {
     this.renderer.setMesh(meshData);
 
     // === Debug Overlay ===
-    this.debugOverlay = new DebugOverlay(
-      config.canvas.parentElement ?? document.body,
-      this.inputManager,
-      this.player,
-      this.world,
-    );
-    this.debugOverlay.resize(
-      config.canvas.clientWidth,
-      config.canvas.clientHeight,
-    );
+    this.debugOverlay = new DebugOverlay(config.canvas.parentElement);
+    const debugPanels = new DebugPanels(this.debugOverlay);
+    debugPanels.PlayerPlugin(this.player);
+    debugPanels.WorldPlugin(this.world);
 
     // === Canvas Resize Observer ===
     const resizeObserver = new ResizeObserver(() => {
@@ -85,10 +76,12 @@ export class Engine {
 
       config.canvas.width = w;
       config.canvas.height = h;
-      this.renderer.resize(w, h);
-      this.debugOverlay.resize(w, h);
+
+      globalBus.emit("engine:resize", w, h);
     });
     resizeObserver.observe(config.canvas);
+
+    globalBus.emit("engine:init");
 
     Logger.info("Engine: initialized successfully");
   }
@@ -123,7 +116,6 @@ export class Engine {
     this.player.update(dt);
     this.debugOverlay.update();
     this.renderer.update();
-    this.aside.update();
 
     this.inputManager.endFrame();
     FrameStats.endFrame();
@@ -135,6 +127,10 @@ export class Engine {
 
     this.renderer.destroy();
     this.debugOverlay.destroy();
+    this.inputManager.destroy();
+    this.aside.destroy();
+
+    globalBus.clear();
 
     Logger.info("Engine: destroyed");
   }

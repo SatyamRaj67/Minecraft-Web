@@ -11,15 +11,14 @@ export const Block = {
   Deepslate: 1,
 } as const;
 
-// ! This class will soon be converted into Chunk
-export class World {
+export class Chunk {
   // === Chunk Related Data ===
   private readonly blocks = new Uint8Array(CHUNK_VOLUME);
 
   // === Debug Handles ===
   private chunkGenTime: number = 0;
 
-  constructor(_device?: GPUDevice) {
+  constructor() {
     const startTimestamp = performance.now();
 
     this.fillLayer(0, Block.Deepslate);

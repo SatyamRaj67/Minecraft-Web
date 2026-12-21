@@ -1,23 +1,12 @@
-import type { InputManager } from "../core/input/InputManager";
-import { assert } from "./Assert";
 import { FrameStats } from "./stats/FrameStats";
 import { Logger } from "./Logger";
-import type { Player } from "../core/player/Player";
-import type { World } from "../core/world/World";
-
-const FRAME_MS_GREEN = 10; // < 10ms: good
-const FRAME_MS_YELLOW = 16; // < 16ms: acceptable
-//  >16ms: red (approaching over 16.6ms budget)
-
-const PANEL_BG = "#1e1e1edd";
-const COLOR_GREEN = "#90be6d";
-const COLOR_YELLOW = "#f9c74f";
-const COLOR_RED = "#f94144";
-const COLOR_WHITE = "#d4d4d4";
-const COLOR_GREY = "#888888";
-const FONT = '13px "JetBrains Mono", "Fira Code", monospace';
+import { globalBus, type Unsubscribe } from "../core/events/EventBus";
+import { FolderApi, Pane } from "tweakpane";
+import * as EssentialsPlugin from "@tweakpane/plugin-essentials";
 
 type TimeUnit = "ns" | "us" | "ms" | "s";
+
+export const DEBUG_OVERLAY_UPDATE_INTERVAL = 100; // ms
 
 const secondsPerUnit: Record<TimeUnit, number> = {
   ns: 1e-9,
@@ -27,265 +16,208 @@ const secondsPerUnit: Record<TimeUnit, number> = {
 };
 
 export class DebugOverlay {
-  private canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
+  private container: HTMLDivElement;
+  private pane: Pane;
   private visible = true;
 
-  private inputManager: InputManager;
-  private player: Player;
-  private world: World;
+  private plugins: Array<() => void> = [];
 
-  constructor(
-    parentElement: HTMLElement,
-    inputManager: InputManager,
-    player: Player,
-    world: World,
-  ) {
-    this.canvas = document.createElement("canvas");
-    this.canvas.style.zIndex = "10000";
-    this.canvas.style.pointerEvents = "none";
-    this.canvas.style.position = "absolute";
-    this.canvas.style.top = "0";
-    this.canvas.style.left = "0";
-    parentElement.appendChild(this.canvas);
+  private unsubs: Unsubscribe[] = [];
 
-    const ctx = this.canvas.getContext("2d");
-    assert(ctx !== null, "Failed to get 2D context for debug overlay canvas", {
-      canvas: this.canvas,
+  private readonly graphs = {
+    fps: 0,
+    gpuMs: 0,
+  };
+
+  private readonly stats = {
+    frame: "#0",
+    fps: "0.0",
+    cpu: "0.00 ms",
+    gpu: "0.00 ms",
+    total: "0.00 ms",
+    drawCalls: "0",
+    triangles: "0",
+    vram: "0.0 MB",
+    jsHeap: "0.0 MB",
+  };
+
+  constructor(parentElement: HTMLElement | null = null) {
+    this.container = document.createElement("div");
+    this.container.style.position = "absolute";
+    this.container.style.top = "10px";
+    this.container.style.left = "10px";
+    this.container.style.zIndex = "1000";
+    this.container.style.width = "300px";
+    if (parentElement) {
+      parentElement.appendChild(this.container);
+    }
+
+    this.pane = new Pane({
+      title: "Engine Debug (F3)",
+      container: this.container,
     });
-    this.ctx = ctx!;
 
-    this.inputManager = inputManager;
-    this.player = player;
-    this.world = world;
+    this.pane.registerPlugin(EssentialsPlugin);
 
-    Logger.info("DebugOverlay: initialized (press F3 to toggle)");
+    // === Performance Folder ===
+    const perfFolder = this.pane.addFolder({
+      title: "Performance",
+    });
+    perfFolder.addBinding(this.stats, "frame", {
+      readonly: true,
+      label: "Frame",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    perfFolder.addBinding(this.stats, "fps", {
+      readonly: true,
+      label: "FPS",
+      view: "graph",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    perfFolder.addBinding(this.stats, "cpu", {
+      readonly: true,
+      label: "CPU",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    perfFolder.addBinding(this.stats, "gpu", {
+      readonly: true,
+      label: "GPU",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    perfFolder.addBinding(this.stats, "total", {
+      readonly: true,
+      label: "TOTAL",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+
+    // === GPU Passes Folder ===
+    const gpuFolder = this.pane.addFolder({
+      title: "GPU Passes",
+    });
+    gpuFolder.addBinding(this.graphs, "gpuMs", {
+      readonly: true,
+      label: "GPU (ms)",
+      view: "graph",
+      min: 0,
+      max: 16,
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+
+    // === Render Folder ===
+    const renderFolder = this.pane.addFolder({
+      title: "Render",
+    });
+    renderFolder.addBinding(this.stats, "drawCalls", {
+      readonly: true,
+      label: "Draw Calls",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    renderFolder.addBinding(this.stats, "triangles", {
+      readonly: true,
+      label: "Triangles",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+
+    // === Memory Folder ===
+    const memoryFolder = this.pane.addFolder({
+      title: "Memory",
+      expanded: false,
+    });
+    memoryFolder.addBinding(this.stats, "vram", {
+      readonly: true,
+      label: "VRAM est.",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    memoryFolder.addBinding(this.stats, "jsHeap", {
+      readonly: true,
+      label: "JS Heap",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+
+    this.unsubs.push(
+      globalBus.on("input:keyDown", (code, repeat) => {
+        if (!repeat && code == "F3") this.toggle();
+      }),
+    );
+
+    Logger.info("DebugOverlay: initialized");
   }
 
   toggle(): void {
     this.visible = !this.visible;
-    if (!this.visible) {
-      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    }
+    this.pane.hidden = !this.visible;
     Logger.verbose("DebugOverlay", `Overlay visibility: ${this.visible}`);
   }
 
-  get isVisible(): boolean {
-    return this.visible;
+  /**
+   * Allows other systems to add live controls
+   * @param title Title of the folder
+   * @param expanded boolean
+   * @returns Added FolderApi
+   */
+  addFolder(title: string, expanded: boolean = false): FolderApi {
+    return this.pane.addFolder({ title, expanded });
   }
 
-  resize(width: number, height: number): void {
-    this.canvas.width = width;
-    this.canvas.height = height;
+  /** */
+  addPlugin(fn: () => void): void {
+    this.plugins.push(fn);
   }
 
   update(): void {
-    if (this.inputManager.wasPressed("Key:F3")) this.toggle();
     if (!this.visible) return;
-
-    const ctx = this.ctx;
-
     // === Frame Snapshot ===
     const frameSnap = FrameStats.snapshot();
     const smooth = frameSnap.smooth;
     const raw = frameSnap.raw;
-
-    // === Input Snapshot ===
-    const inputSnap = this.inputManager.InputSnapshot;
-
-    // === Player Snapshot ===
-    const playerSnap = this.player.PlayerSnap;
-
-    // === World Snapshot ===
-    const worldSnap = this.world.worldSnapshot();
-
-    // === Canvas Rendering ===
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.font = FONT;
-
     const K = FrameStats.KEY;
 
-    const totalFrameTime =
-      (smooth[K.CPU_FRAME_MS] ?? 0) + (smooth[K.GPU_FRAME_NS] ?? 0) / 1_000_000;
+    const deltaMs = raw[K.FRAME_DELTA_MS] ?? 0;
+    const gpuNs = smooth[K.GPU_FRAME_NS] ?? 0;
+    this.graphs.fps = deltaMs > 0 ? 1000 / deltaMs : 0;
+    this.graphs.gpuMs = (gpuNs * secondsPerUnit["ns"]) / secondsPerUnit["ms"];
 
-    const leftLines: Array<{ label: string; value: string; color?: string }> = [
-      { label: "Frame", value: `#${frameSnap.frameNumber}`, color: COLOR_GREY },
-      {
-        label: "FPS",
-        value: this.fpsStr(smooth[K.FRAME_DELTA_MS] ?? 0),
-        color: this.fpsColor(smooth[K.FRAME_DELTA_MS] ?? 0, "ms"),
-      },
-      {
-        label: "CPU",
-        value: this.frameStr(smooth[K.CPU_FRAME_MS] ?? 0, "ms", "ms"),
-        color: this.frameColor(smooth[K.CPU_FRAME_MS] ?? 0, "ms"),
-      },
-      {
-        label: "GPU",
-        value: this.frameStr(smooth[K.GPU_FRAME_NS] ?? 0, "ns"),
-        color: this.frameColor(smooth[K.GPU_FRAME_NS] ?? 0, "ns"),
-      },
-      {
-        label: "Total",
-        value:
-          this.frameStr(totalFrameTime, "ms", "ms") +
-          " " +
-          this.fpsStr(totalFrameTime) +
-          " FPS",
-        color: this.frameColor(totalFrameTime, "ms"), // ms
-      },
-      {
-        label: "Draw Calls",
-        value: String(raw[K.DRAW_CALLS] ?? 0),
-      },
-      { label: "Triangles", value: this.kStr(raw[K.TRIANGLES] ?? 0) },
-      { label: "VRAM est.", value: this.mbStr(raw[K.VRAM_BYTES] ?? 0) },
-      { label: "JS Heap", value: this.mbStr(raw[K.JS_HEAP_BYTES] ?? 0) },
-      {
-        label: "GC pauses",
-        value: String(raw[K.GC_PAUSES] ?? 0),
-        color: (raw[K.GC_PAUSES] ?? 0) > 0 ? COLOR_RED : COLOR_GREEN,
-      },
-      {
-        label: "Position",
-        value: `(${playerSnap.position[0].toFixed(1)}, ${playerSnap.position[1].toFixed(1)}, ${playerSnap.position[2].toFixed(1)})`,
-      },
-      {
-        label: "Rotation",
-        value: `(${playerSnap.rotation[0].toFixed(1)}°, ${playerSnap.rotation[1].toFixed(1)}°)`,
-      },
-      {
-        label: "Held",
-        value:
-          inputSnap.held.length > 0
-            ? Array.from(inputSnap.held).join(", ")
-            : "None",
-      },
-      {
-        label: "ChunkGen",
-        value: worldSnap.chunkGenTime.toFixed(2) + " ms",
-      },
-    ];
+    const cpuMs = smooth[K.CPU_FRAME_MS] ?? 0;
+    const totalMs = cpuMs + this.graphs.gpuMs;
 
-    const lineH = 18;
-    const padX = 10;
-    const padY = 10;
-    const panelW = 230;
-    const panelH = leftLines.length * lineH + padY * 2;
+    this.stats.frame = `#${frameSnap.frameNumber}`;
+    this.stats.fps = deltaMs > 0 ? `${(1000 / deltaMs).toFixed(1)} FPS` : "∞";
+    this.stats.cpu = this.frameStr(cpuMs, "ms", "ms");
+    this.stats.gpu = this.frameStr(gpuNs, "ns");
+    this.stats.total = `${this.frameStr(totalMs, "ms", "ms")} (${
+      totalMs > 0 ? (1000 / totalMs).toFixed(0) : "∞"
+    } FPS)`;
 
-    ctx.fillStyle = PANEL_BG;
-    ctx.beginPath();
-    ctx.roundRect(padX, padY, panelW, panelH, 4);
-    ctx.fill();
+    this.stats.drawCalls = String(raw[K.DRAW_CALLS] ?? 0);
+    this.stats.triangles = String(raw[K.TRIANGLES] ?? 0);
+    // this.stats.triangles = this.unitStr(raw[K.TRIANGLES] ?? 0);
 
-    let y = padY + lineH;
-    for (const line of leftLines) {
-      const labelW = 80;
-      ctx.fillStyle = COLOR_GREY;
-      ctx.fillText(line.label.padEnd(10), padX + 8, y);
+    this.stats.vram = this.memoryStr(raw[K.VRAM_BYTES] ?? 0);
+    this.stats.jsHeap = this.memoryStr(raw[K.JS_HEAP_BYTES] ?? 0);
 
-      ctx.fillStyle = line.color ?? COLOR_WHITE;
-      ctx.fillText(line.value, padX + 8 + labelW, y);
+    // const worldSnap = this.world.worldSnapshot();
+    // this.stats.chunkGen = this.frameStr(worldSnap.chunkGenTime, "ms", "ms");
 
-      y += lineH;
-    }
-
-    // === GPU Pass Breakdown Panel ===
-    if (frameSnap.gpuPasses.length > 0) {
-      const gpuPanelY = padY + panelH + 8;
-      const headerH = lineH;
-      const barW = 54;
-
-      const gpuPanelW = 290;
-      const gpuPanelH = headerH + frameSnap.gpuPasses.length * lineH + padY * 2;
-
-      const totalPassNs = frameSnap.gpuPasses.reduce(
-        (sum, pass) => sum + pass.rawDurationNs,
-        0,
-      );
-
-      ctx.fillStyle = PANEL_BG;
-      ctx.beginPath();
-      ctx.roundRect(padX, gpuPanelY, gpuPanelW, gpuPanelH, 4);
-      ctx.fill();
-
-      let py = gpuPanelY + lineH;
-
-      // Header
-      ctx.fillStyle = COLOR_GREY;
-      ctx.fillText("GPU Passes", padX + 8, py);
-      ctx.fillStyle = COLOR_WHITE;
-      ctx.fillText(
-        this.frameStr(totalPassNs, "ns", "ms"),
-        padX + gpuPanelW - 80,
-        py,
-      );
-
-      // Subtle divider
-      ctx.strokeStyle = "#ffffff22";
-      ctx.beginPath();
-      ctx.moveTo(padX + 8, py + 5);
-      ctx.lineTo(padX + gpuPanelW - 8, py + 8);
-      ctx.stroke();
-
-      py += lineH + 4;
-
-      for (const pass of frameSnap.gpuPasses) {
-        const share = totalPassNs > 0 ? pass.smoothDurationNs / totalPassNs : 0;
-        const label = this.truncateStr(pass.label, 20);
-
-        // Pass Label
-        ctx.fillStyle = COLOR_GREY;
-        ctx.fillText(label, padX + 8, py);
-
-        // Mini-bar
-        const barX = padX + 150;
-        const barY = py - 9;
-
-        ctx.fillStyle = "#ffffff22";
-        ctx.fillRect(barX, barY, barW, 8);
-        ctx.fillStyle = this.frameColor(pass.smoothDurationNs, "ns");
-        ctx.fillRect(barX, barY, Math.max(1, Math.round(barW * share)), 8);
-
-        ctx.fillStyle = COLOR_WHITE;
-        ctx.fillText(
-          this.frameStr(pass.smoothDurationNs, "ns"),
-          padX + gpuPanelW - 80,
-          py,
-        );
-
-        py += lineH;
-      }
-    }
+    for (const fn of this.plugins) fn();
   }
 
   destroy(): void {
-    this.canvas.remove();
+    for (const unsub of this.unsubs) unsub();
+    this.unsubs.length = 0;
+    this.plugins.length = 0;
+    this.pane.dispose();
+    this.container.remove();
+    Logger.info("DebugOverlay: destroyed");
   }
 
-  // === Private Helpers ===
-  private fpsStr(deltaMs: number): string {
-    if (deltaMs <= 0) return "∞";
-    const fps = 1000 / deltaMs;
-    return fps.toFixed(1);
-  }
+  // private unitStr(n: number): string {
+  //   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  //   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  //   return String(Math.round(n));
+  // }
 
-  private fpsColor(deltaMs: number, inputUnit: TimeUnit = "ms"): string {
-    const ms = deltaMs * secondsPerUnit[inputUnit] * 1_000; // convert to ms
-
-    if (ms < FRAME_MS_GREEN * 2) return COLOR_GREEN;
-    if (ms < FRAME_MS_YELLOW * 2) return COLOR_YELLOW;
-    return COLOR_RED;
-  }
-
-  private kStr(n: number): string {
-    if (n >= 1_000_100) return (n / 1_000_000).toFixed(1) + "M";
-    if (n >= 1_000) return (n / 1_000).toFixed(1) + "k";
-    return String(Math.round(n));
-  }
-
-  private mbStr(bytes: number): string {
-    return (bytes / 1024 / 1024).toFixed(1) + "MB";
+  private memoryStr(bytes: number): string {
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
 
   private frameStr(
@@ -296,38 +228,16 @@ export class DebugOverlay {
     const seconds = value * secondsPerUnit[inputUnit];
 
     if (outputUnit) {
-      const convertedValue = seconds / secondsPerUnit[outputUnit];
-      return `${convertedValue.toFixed(2)} ${outputUnit}`;
+      return `${(seconds / secondsPerUnit[outputUnit]).toFixed(2)} ${outputUnit}`;
     }
+    if (Math.abs(seconds) >= 1) return `${seconds.toFixed(2)} s`;
 
-    if (Math.abs(seconds) >= 1) {
-      return `${seconds.toFixed(2)} s`;
-    }
+    const ms = seconds * 1_000;
+    if (Math.abs(ms) >= 1) return `${ms.toFixed(2)} ms`;
 
-    const milliseconds = seconds * 1_000;
-    if (Math.abs(milliseconds) >= 1) {
-      return `${milliseconds.toFixed(2)} ms`;
-    }
-
-    const microseconds = seconds * 1_000_000;
-    if (Math.abs(microseconds) >= 1) {
-      return `${microseconds.toFixed(2)} us`;
-    }
+    const us = seconds * 1_000_000;
+    if (Math.abs(us) >= 1) return `${us.toFixed(2)} us`;
 
     return `${(seconds * 1_000_000_000).toFixed(2)} ns`;
-  }
-
-  private frameColor(value: number, inputUnit: TimeUnit = "ms"): string {
-    const ms = value * secondsPerUnit[inputUnit] * 1_000; // convert to ms
-
-    if (ms < FRAME_MS_GREEN) return COLOR_GREEN;
-    if (ms < FRAME_MS_YELLOW) return COLOR_YELLOW;
-    return COLOR_RED;
-  }
-
-  private truncateStr(label: string, maxLength: number): string {
-    if (label.length <= maxLength) return label;
-
-    return label.slice(0, maxLength - 1) + "...";
   }
 }

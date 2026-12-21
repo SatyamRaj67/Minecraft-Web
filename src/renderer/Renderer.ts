@@ -30,6 +30,7 @@ import {
 } from "./Constants";
 import { LightingPass } from "./passes/LightingPass";
 import { SHADOW_MAP_SIZE, ShadowPass } from "./passes/ShadowPass";
+import { globalBus, type Unsubscribe } from "../core/events/EventBus";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -55,6 +56,8 @@ export class Renderer {
   private timestamp!: Timestamp;
   private textures: Textures;
 
+  private unsubs: Unsubscribe[] = [];
+
   constructor(
     private device: GPUDevice,
     private context: GPUCanvasContext,
@@ -72,14 +75,21 @@ export class Renderer {
     this.wireframePass = new WireframePass();
     this.lightingPass = new LightingPass();
     this.debugPass = new DebugPass();
+
+    // === Timestamp ===
+    this.timestamp = new Timestamp(this.device);
+
+    // === Subscribe to events ===
+    this.unsubs.push(
+      globalBus.on("engine:resize", (w, h) => {
+        this.resize(w, h);
+      }),
+    );
   }
 
   async init(width: number, height: number): Promise<void> {
     this.width = width;
     this.height = height;
-
-    // === Timestamp ===
-    this.timestamp = new Timestamp(this.device);
 
     this.geometryPass.onInit(this.device, this.format, this.timestamp);
     this.shadowPass.onInit(this.device, GPU_SHADOW_FORMAT, this.timestamp);
@@ -313,6 +323,10 @@ export class Renderer {
     this.frameUniformBuffer.destroy();
     this.objectUniformBuffer.destroy();
     this.wireframeIndexBuffer.destroy();
+
+    for (const unsub of this.unsubs) unsub();
+    this.unsubs.length = 0;
+
     Logger.info("Renderer: destroyed");
   }
 

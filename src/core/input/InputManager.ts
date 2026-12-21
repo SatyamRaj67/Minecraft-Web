@@ -1,5 +1,9 @@
-/** `Key:KeyW`, `Key:KeyA`, `Key:KeyS`, `Key:KeyD` */
+import { globalBus } from "../events/EventBus";
+
+/** `Key:KeyW`, `Key:KeyA`, `Key:KeyS`, `Key:KeyD`, etc. */
 export type ControlId = string;
+
+const PREVENT_DEFAULT_KEYS = new Set(["Tab", "F2", "F3"]);
 
 /**
  * Input Manager handles Inputs from different devices via polling.
@@ -9,7 +13,6 @@ export class InputManager {
   private justPressed: Set<string> = new Set();
 
   private readonly rawMouseDelta: { x: number; y: number } = { x: 0, y: 0 };
-
   private readonly ac = new AbortController();
 
   private canvas: HTMLCanvasElement;
@@ -20,24 +23,11 @@ export class InputManager {
    */
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    this.attach(this.ac.signal);
+  }
 
-    const { signal } = this.ac;
-    this.attach(signal);
-
-    document.addEventListener(
-      "pointerlockchange",
-      () => {
-        if (document.pointerLockElement == this.canvas) return;
-        Promise.resolve(this.canvas.requestPointerLock());
-      },
-      { signal },
-    );
-
-    canvas.addEventListener(
-      "click",
-      () => Promise.resolve(this.canvas.requestPointerLock()),
-      { signal },
-    );
+  get isPointerLocked(): boolean {
+    return document.pointerLockElement === this.canvas;
   }
 
   /**
@@ -60,10 +50,14 @@ export class InputManager {
    * Detaches the event listeners from the window and releases the Pointer Lock API.
    */
   destroy(): void {
-    this.detach();
+    this.ac.abort();
+    this.clear();
+    if (this.isPointerLocked) {
+      document.exitPointerLock();
+    }
   }
 
-  // === Public API ===
+  // === Polling API ===
   /**
    * Checks if a control is currently held.
    * @param controlId ControlId
@@ -83,7 +77,7 @@ export class InputManager {
   }
 
   //   === Debug ===
-  get InputSnapshot() {
+  InputSnapshot() {
     return {
       held: Array.from(this.held),
     };
@@ -95,8 +89,18 @@ export class InputManager {
    * It adds the control to the held set and will be released on the next keyup or mouseup event.
    * @param controlId ControlId
    */
-  private press(controlId: ControlId): void {
-    this.held.add(controlId);
+
+  private requestPointerLock(): void {
+    if (this.isPointerLocked) return;
+
+    Promise.resolve(this.canvas.requestPointerLock()).catch(() => {});
+  }
+
+  private clear(): void {
+    this.held.clear();
+    this.justPressed.clear();
+    this.rawMouseDelta.x = 0;
+    this.rawMouseDelta.y = 0;
   }
 
   /**
@@ -104,15 +108,36 @@ export class InputManager {
    * @param signal AbortSignal
    */
   private attach(signal: AbortSignal): void {
+    // Pointer Lock Change
+    document.addEventListener(
+      "pointerlockchange",
+      () => {
+        const locked = this.isPointerLocked;
+        if (!locked) this.clear();
+        globalBus.emit("input:pointerLock", locked);
+      },
+      { signal },
+    );
+
+    // Click
+    this.canvas.addEventListener("click", () => this.requestPointerLock(), {
+      signal,
+    });
+
     // Keydown
     window.addEventListener(
       "keydown",
-      (e) => {
-        e.preventDefault();
-        if (!e.repeat) {
-          this.justPressed.add(`Key:${e.code}`);
+      (e: KeyboardEvent) => {
+        if (PREVENT_DEFAULT_KEYS.has(e.code)) {
+          e.preventDefault();
         }
-        this.press(`Key:${e.code}`);
+
+        const id: ControlId = `Key:${e.code}`;
+        if (!e.repeat) {
+          this.justPressed.add(id);
+        }
+        this.held.add(id);
+        globalBus.emit("input:keyDown", e.code, e.repeat);
       },
       { signal },
     );
@@ -120,8 +145,9 @@ export class InputManager {
     // Keyup
     window.addEventListener(
       "keyup",
-      (e) => {
+      (e: KeyboardEvent) => {
         this.held.delete(`Key:${e.code}`);
+        globalBus.emit("input:keyUp", e.code);
       },
       { signal },
     );
@@ -129,9 +155,14 @@ export class InputManager {
     // Mousedown
     window.addEventListener(
       "mousedown",
-      (e) => {
-        this.justPressed.add(`Mouse:${e.button}`);
-        this.press(`Mouse:${e.button}`);
+      (e: MouseEvent) => {
+        if (!this.isPointerLocked) return;
+
+        const id: ControlId = `Mouse:${e.button}`;
+
+        this.justPressed.add(id);
+        this.held.add(id);
+        globalBus.emit("input:mouseDown", e.button);
       },
       { signal },
     );
@@ -139,8 +170,12 @@ export class InputManager {
     // Mouseup
     window.addEventListener(
       "mouseup",
-      (e) => {
-        this.held.delete(`Mouse:${e.button}`);
+      (e: MouseEvent) => {
+        const id: ControlId = `Mouse:${e.button}`;
+        if (!this.held.has(id)) return;
+
+        this.held.delete(id);
+        globalBus.emit("input:mouseUp", e.button);
       },
       { signal },
     );
@@ -148,8 +183,8 @@ export class InputManager {
     // Mousemove
     window.addEventListener(
       "mousemove",
-      (e) => {
-        if (document.pointerLockElement !== this.canvas) return;
+      (e: MouseEvent) => {
+        if (!this.isPointerLocked) return;
         this.rawMouseDelta.x += e.movementX;
         this.rawMouseDelta.y += e.movementY;
       },
@@ -160,8 +195,7 @@ export class InputManager {
     window.addEventListener(
       "blur",
       () => {
-        this.held.clear();
-        this.justPressed.clear();
+        this.clear();
       },
       { signal },
     );
@@ -169,17 +203,10 @@ export class InputManager {
     // Contextmenu
     window.addEventListener(
       "contextmenu",
-      (e) => {
+      (e: MouseEvent) => {
         e.preventDefault();
       },
       { signal },
     );
-  }
-
-  /**
-   * Detaches the event listeners from the window and releases the Pointer Lock API.
-   */
-  private detach(): void {
-    this.ac.abort();
   }
 }

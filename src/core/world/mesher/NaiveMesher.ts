@@ -1,6 +1,6 @@
 import { Logger } from "../../../debug/Logger";
 import { CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z, FLOATS_PER_VERTEX } from "../../../gpu/gpuLimits";
-import { Block, type World } from "../World";
+import { Block, type Chunk } from "../Chunk";
 
 type Vec3 = readonly [number, number, number];
 type Vec2 = readonly [number, number];
@@ -57,7 +57,7 @@ function vertexAO(side1: boolean, side2: boolean, corner: boolean): number {
 }
 
 function computeQuadAO(
-  world: World,
+  world: Chunk,
   x: number,
   y: number,
   z: number,
@@ -191,7 +191,7 @@ function createMeshData(vertices: number[], indices: number[]): MeshData {
  * Takes coordinates in [x0, y0, z0, x1, y1, z1, ...] format.
  * Generates all six faces for every coordinate, without hiding shared faces.
  */
-export function mesh(world: World): MeshData {
+export function mesh(world: Chunk): MeshData {
   const vertices: number[] = [];
   const indices: number[] = [];
 

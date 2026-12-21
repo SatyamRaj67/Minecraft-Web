@@ -1,4 +1,4 @@
-import type { InputManager } from "../core/input/InputManager";
+import { globalBus } from "../core/events/EventBus";
 import { DebugMode } from "../renderer/Constants";
 import { Logger } from "./Logger";
 
@@ -32,16 +32,13 @@ export class Aside {
   private parentElement: HTMLElement;
   private asideWidth = 200; //px
   private ulElement: HTMLUListElement;
-  private inputManager: InputManager;
 
   constructor(
     parentElement: HTMLElement,
-    inputManager: InputManager,
     device: GPUDevice,
     format: GPUTextureFormat,
   ) {
     this.parentElement = parentElement;
-    this.inputManager = inputManager;
     document.documentElement.style.setProperty(
       "--aside-width",
       `${this.asideWidth}px`,
@@ -71,8 +68,23 @@ export class Aside {
     this.ulElement.appendChild(fragment);
     this.syncLabels();
 
+    globalBus.on("input:keyDown", (code, repeat) => {
+      if (!repeat && code == "F2") this.toggle;
+
+      if (!repeat && code == "Digit0") this.swap(0);
+      if (!repeat && code == "Digit1") this.swap(1);
+      if (!repeat && code == "Digit2") this.swap(2);
+      if (!repeat && code == "Digit3") this.swap(3);
+      if (!repeat && code == "Digit4") this.swap(4);
+      if (!repeat && code == "Digit5") this.swap(5);
+      if (!repeat && code == "Digit6") this.swap(6);
+      if (!repeat && code == "Digit7") this.swap(7);
+      if (!repeat && code == "Digit8") this.swap(8);
+      if (!repeat && code == "Digit9") this.swap(9);
+    });
+
     // Just for debugging
-    this.swap(5)
+    this.swap(5);
   }
 
   /**
@@ -136,16 +148,8 @@ export class Aside {
     );
   }
 
-  /**
-   * Runs every frame
-   * !THIS WILL ALSO HAVE SOME RENDERING SHIT
-   */
-  update(): void {
-    if (this.inputManager.wasPressed("Key:F2")) this.toggle();
-
-    for (let i = 1; i < this.screens.length; i++) {
-      if (this.inputManager.wasPressed(`Key:Digit${i}`)) this.swap(i);
-    }
+  destroy(): void {
+    this.ulElement.remove();
   }
 
   // === Private Helpers ===
