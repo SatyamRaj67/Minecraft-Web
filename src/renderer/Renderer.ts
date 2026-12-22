@@ -5,7 +5,6 @@ import { Player } from "../core/player/Player";
 import { mat4 } from "wgpu-matrix";
 import Timestamp from "./Timestamp";
 import { Textures } from "./Textures";
-import type { MeshData } from "../core/world/mesher/NaiveMesher";
 import {
   GPU_COLOR_FORMAT,
   GPU_DEPTH_FORMAT,
@@ -32,6 +31,7 @@ import { LightingPass } from "./passes/LightingPass";
 import { SHADOW_MAP_SIZE, ShadowPass } from "./passes/ShadowPass";
 import { globalBus, type Unsubscribe } from "../core/events/EventBus";
 import { getSunDir, renderSettings } from "./RenderSettings";
+import type { World } from "../core/world/World";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -63,9 +63,12 @@ export class Renderer {
     private device: GPUDevice,
     private context: GPUCanvasContext,
     private format: GPUTextureFormat,
+    private world: World,
     private player: Player,
     private aside: Aside,
   ) {
+    this.world = world;
+
     this.graph = new RenderGraph(device, 1, 1);
     this.player = player;
     this.textures = new Textures(device);
@@ -136,6 +139,7 @@ export class Renderer {
   update(): void {
     this.buildFrameBuffer();
     this.buildObjectBuffer();
+    this.setChunks();
 
     this.graph.reset();
 
@@ -277,35 +281,12 @@ export class Renderer {
     FrameStats.setGauge(FrameStats.KEY.VRAM_BYTES, this.estimateVRAMUsage());
   }
 
-  setMesh(meshData: MeshData): void {
-    this.vertexBuffer = this.device.createBuffer({
-      label: "Vertex Buffer",
-      size: meshData.vertices.byteLength,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    });
-    this.device.queue.writeBuffer(this.vertexBuffer, 0, meshData.vertices);
+  setChunks(): void {
+    const chunks = this.world.getRenderableChunks();
 
-    this.indexBuffer = this.device.createBuffer({
-      label: "Index Buffer",
-      size: meshData.indices.byteLength,
-      usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-    });
-    this.device.queue.writeBuffer(this.indexBuffer, 0, meshData.indices);
-
-    this.wireframeIndexBuffer = this.device.createBuffer({
-      label: "Wireframe Index Buffer",
-      size: meshData.wireframeIndices.byteLength,
-      usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
-    });
-    this.device.queue.writeBuffer(
-      this.wireframeIndexBuffer,
-      0,
-      meshData.wireframeIndices,
-    );
-
-    this.geometryPass.setMesh(this.vertexBuffer, this.indexBuffer);
-    this.shadowPass.setMesh(this.vertexBuffer, this.indexBuffer);
-    this.wireframePass.setMesh(this.vertexBuffer, this.wireframeIndexBuffer);
+    this.geometryPass.setChunks(chunks);
+    this.shadowPass.setChunks(chunks);
+    this.wireframePass.setChunks(chunks);
   }
 
   destroy(): void {
@@ -454,10 +435,22 @@ export class Renderer {
       cameraPosition: this.player.PlayerSnap.position,
       sunDir,
       sunIntensity: renderSettings.sunIntensity,
-      sunColor: [renderSettings.sunColor.r, renderSettings.sunColor.g, renderSettings.sunColor.b],
+      sunColor: [
+        renderSettings.sunColor.r,
+        renderSettings.sunColor.g,
+        renderSettings.sunColor.b,
+      ],
       ambientIntensity: renderSettings.ambientIntensity,
-      skyColor: [renderSettings.skyColor.r, renderSettings.skyColor.g, renderSettings.skyColor.b],
-      groundColor: [renderSettings.groundColor.r, renderSettings.groundColor.g, renderSettings.groundColor.b],
+      skyColor: [
+        renderSettings.skyColor.r,
+        renderSettings.skyColor.g,
+        renderSettings.skyColor.b,
+      ],
+      groundColor: [
+        renderSettings.groundColor.r,
+        renderSettings.groundColor.g,
+        renderSettings.groundColor.b,
+      ],
       aoStrength: renderSettings.aoStrength,
       shadowNormalBias: renderSettings.shadowNormalBias,
       shadowStrength: renderSettings.shadowStrength,
@@ -476,8 +469,7 @@ export class Renderer {
 
   private estimateVRAMUsage(): number {
     let total = 0;
-    if (this.vertexBuffer) total += this.vertexBuffer.size;
-    if (this.indexBuffer) total += this.indexBuffer.size;
+    total += this.world.chunks.estimateVRAMUsage()
     if (this.frameUniformBuffer) total += this.frameUniformBuffer.byteSize;
     if (this.objectUniformBuffer) total += this.objectUniformBuffer.byteSize;
     if (this.texture) total += this.texture.width * this.texture.height * 4;

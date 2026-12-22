@@ -8,6 +8,7 @@ enum MetricKey {
   GPU_FRAME_NS = "gpuFrameNs",
   DRAW_CALLS = "drawCalls",
   TRIANGLES = "triangles",
+  CHUNK_GEN_MS = "chunkGenMs",
   CHUNK_DRAWS = "chunkDraws",
   CULLED_CHUNKS = "culledChunks",
   ACTIVE_CHUNKS = "activeChunks",

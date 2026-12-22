@@ -11,6 +11,7 @@ import {
   WireframeDepthBinding,
   WireframeGroup,
 } from "../Constants";
+import type { Chunk } from "../../core/world/Chunk";
 
 export class WireframePass implements RenderPass {
   readonly name = "WireframePass";
@@ -30,8 +31,7 @@ export class WireframePass implements RenderPass {
   private msaaTexture: GPUTexture | null = null;
   private msaaView: GPUTextureView | null = null;
 
-  private vertexBuffer: GPUBuffer | null = null;
-  private indexBuffer: GPUBuffer | null = null;
+  private chunks: readonly Chunk[] = [];
 
   onInit(
     device: GPUDevice,
@@ -65,9 +65,8 @@ export class WireframePass implements RenderPass {
     this.depthBindGroup = null;
   }
 
-  setMesh(vertexBuffer: GPUBuffer, indexBuffer: GPUBuffer): void {
-    this.vertexBuffer = vertexBuffer;
-    this.indexBuffer = indexBuffer;
+  setChunks(chunks: readonly Chunk[]): void {
+    this.chunks = chunks;
   }
 
   setBindGroups(
@@ -85,13 +84,7 @@ export class WireframePass implements RenderPass {
     const wireframeView = resources.get(RenderResource.GBUFFER_WIREFRAME);
     const depthView = resources.get(RenderResource.GBUFFER_DEPTH);
 
-    if (
-      !wireframeView ||
-      !depthView ||
-      !this.msaaView ||
-      !this.vertexBuffer ||
-      !this.indexBuffer
-    ) {
+    if (!wireframeView || !depthView || !this.msaaView) {
       Logger.error(this.name + ": missing required resource views");
       return;
     }
@@ -131,12 +124,20 @@ export class WireframePass implements RenderPass {
     pass.setBindGroup(WireframeGroup.OBJECT, this.objectBindGroup);
     pass.setBindGroup(WireframeGroup.DEPTH, this.depthBindGroup);
 
-    pass.setVertexBuffer(0, this.vertexBuffer);
-    pass.setIndexBuffer(this.indexBuffer, "uint16");
-    pass.drawIndexed(this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT);
-    pass.end();
+    for (const chunk of this.chunks) {
+      const gpuMesh = chunk.gpuMesh;
+      if (!gpuMesh || gpuMesh.indexBuffer.size === 0) continue;
 
-    this.lastDrawCallCount++;
+      pass.setVertexBuffer(0, gpuMesh.vertexBuffer);
+      pass.setIndexBuffer(gpuMesh.wireframeIndexBuffer, "uint32");
+      pass.drawIndexed(
+        gpuMesh.wireframeIndexBuffer.size / Uint32Array.BYTES_PER_ELEMENT,
+      );
+
+      this.lastDrawCallCount++;
+    }
+
+    pass.end();
   }
 
   onDestroy(): void {

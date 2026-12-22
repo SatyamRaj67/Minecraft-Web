@@ -1,6 +1,12 @@
 import { Logger } from "../../../debug/Logger";
-import { CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z, FLOATS_PER_VERTEX } from "../../../gpu/gpuLimits";
+import {
+  CHUNK_SIZE_X,
+  CHUNK_SIZE_Y,
+  CHUNK_SIZE_Z,
+  FLOATS_PER_VERTEX,
+} from "../../../gpu/gpuLimits";
 import { Block, type Chunk } from "../Chunk";
+import type { BlockSampler, MeshData, Mesher } from "./Mesher";
 
 type Vec3 = readonly [number, number, number];
 type Vec2 = readonly [number, number];
@@ -23,12 +29,6 @@ const FACE_NORMALS: Record<FaceId, Vec3> = {
   [Face.Bottom]: [0, -1, 0],
   [Face.Back]: [0, 0, -1],
 };
-
-export interface MeshData {
-  vertices: ArrayBuffer;
-  indices: Uint16Array;
-  wireframeIndices: Uint16Array;
-}
 
 const UVS: readonly Vec2[] = [
   [0, 0],
@@ -57,19 +57,19 @@ function vertexAO(side1: boolean, side2: boolean, corner: boolean): number {
 }
 
 function computeQuadAO(
-  world: Chunk,
-  x: number,
-  y: number,
-  z: number,
+  sampler: BlockSampler,
+  wx: number,
+  wy: number,
+  wz: number,
   face: FaceId,
   corners: readonly [Vec3, Vec3, Vec3, Vec3],
 ): [number, number, number, number] {
   const [nx, ny, nz] = FACE_NORMALS[face];
 
   // Neighbor slice
-  const bx = x + nx;
-  const by = y + ny;
-  const bz = z + nz;
+  const bx = wx + nx;
+  const by = wy + ny;
+  const bz = wz + nz;
 
   const ao: [number, number, number, number] = [3, 3, 3, 3];
 
@@ -81,25 +81,25 @@ function computeQuadAO(
 
     if (nx !== 0) {
       // Left / Right faces: check Y and Z neighbors
-      const dy = cy === y ? -1 : 1;
-      const dz = cz === z ? -1 : 1;
-      side1 = world.hasBlock(bx, by + dy, bz);
-      side2 = world.hasBlock(bx, by, bz + dz);
-      corner = world.hasBlock(bx, by + dy, bz + dz);
+      const dy = cy === wy ? -1 : 1;
+      const dz = cz === wz ? -1 : 1;
+      side1 = sampler.hasBlock(bx, by + dy, bz);
+      side2 = sampler.hasBlock(bx, by, bz + dz);
+      corner = sampler.hasBlock(bx, by + dy, bz + dz);
     } else if (ny !== 0) {
       // Up / Bottom faces: check X and Z neighbors
-      const dx = cx === x ? -1 : 1;
-      const dz = cz === z ? -1 : 1;
-      side1 = world.hasBlock(bx + dx, by, bz);
-      side2 = world.hasBlock(bx, by, bz + dz);
-      corner = world.hasBlock(bx + dx, by, bz + dz);
+      const dx = cx === wx ? -1 : 1;
+      const dz = cz === wz ? -1 : 1;
+      side1 = sampler.hasBlock(bx + dx, by, bz);
+      side2 = sampler.hasBlock(bx, by, bz + dz);
+      corner = sampler.hasBlock(bx + dx, by, bz + dz);
     } else if (nz !== 0) {
       // Front / Back faces: check X and Y neighbors
-      const dx = cx === x ? -1 : 1;
-      const dy = cy === y ? -1 : 1;
-      side1 = world.hasBlock(bx + dx, by, bz);
-      side2 = world.hasBlock(bx, by + dy, bz);
-      corner = world.hasBlock(bx + dx, by + dy, bz);
+      const dx = cx === wx ? -1 : 1;
+      const dy = cy === wy ? -1 : 1;
+      side1 = sampler.hasBlock(bx + dx, by, bz);
+      side2 = sampler.hasBlock(bx, by + dy, bz);
+      corner = sampler.hasBlock(bx + dx, by + dy, bz);
     } else {
       // This can theoretically never trigger.. THIS SHOULD NOT TRIGGER
       Logger.fatal("Invalid face normal: " + nx + ", " + ny + ", " + nz);
@@ -179,120 +179,141 @@ function createMeshData(vertices: number[], indices: number[]): MeshData {
     wireframeIndices.push(a, b, b, c, c, d, d, a, a, c);
   }
 
-  const wireframeIndexArray = new Uint16Array(wireframeIndices);
+  const wireframeIndexArray = new Uint32Array(wireframeIndices);
   return {
     vertices: buffer,
-    indices: new Uint16Array(indices),
+    indices: new Uint32Array(indices),
     wireframeIndices: wireframeIndexArray,
   };
 }
 
-/**
- * Takes coordinates in [x0, y0, z0, x1, y1, z1, ...] format.
- * Generates all six faces for every coordinate, without hiding shared faces.
- */
-export function mesh(world: Chunk): MeshData {
-  const vertices: number[] = [];
-  const indices: number[] = [];
+export class NaiveMesher implements Mesher {
+  readonly name = "NaiveMesher";
 
-  // Walk in Y -> Z -> X order to match (y << 8) | (z << 4) | x indexing layout
-  for (let y = 0; y < CHUNK_SIZE_Y; y++) {
-    for (let z = 0; z < CHUNK_SIZE_Z; z++) {
-      for (let x = 0; x < CHUNK_SIZE_X; x++) {
-        if (world.getBlock(x, y, z) === Block.Air) continue;
+  /**
+   * Takes coordinates in [x0, y0, z0, x1, y1, z1, ...] format.
+   * Generates all six faces for every coordinate, without hiding shared faces.
+   */
+  mesh(chunk: Chunk, sampler: BlockSampler): MeshData {
+    if (chunk.isEmpty) {
+      return {
+        vertices: new ArrayBuffer(0),
+        indices: new Uint32Array(0),
+        wireframeIndices: new Uint32Array(0),
+      };
+    }
 
-        // Front (+Z)
-        if (!world.hasBlock(x, y, z + 1)) {
-          const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
-            [x, y, z + 1],
-            [x + 1, y, z + 1],
-            [x + 1, y + 1, z + 1],
-            [x, y + 1, z + 1],
-          ];
+    const vertices: number[] = [];
+    const indices: number[] = [];
 
-          const ao = computeQuadAO(world, x, y, z, Face.Front, corners);
-          addQuad(vertices, indices, corners, Face.Front, ao);
-        }
+    const baseX = chunk.cx * CHUNK_SIZE_X;
+    const baseY = chunk.cy * CHUNK_SIZE_Y;
+    const baseZ = chunk.cz * CHUNK_SIZE_Z;
+    const raw = chunk.getRawBlocks();
 
-        // Up (+Y)
-        if (!world.hasBlock(x, y + 1, z)) {
-          const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
-            [x, y + 1, z],
-            [x, y + 1, z + 1],
-            [x + 1, y + 1, z + 1],
-            [x + 1, y + 1, z],
-          ];
+    // Walk in Y -> Z -> X order to match (y << 8) | (z << 4) | x indexing layout
+    let idx = 0;
+    for (let y = 0; y < CHUNK_SIZE_Y; y++) {
+      const wy = baseY + y;
+      for (let z = 0; z < CHUNK_SIZE_Z; z++) {
+        const wz = baseZ + z;
+        for (let x = 0; x < CHUNK_SIZE_X; x++, idx++) {
+          if (raw[idx] === Block.Air) continue;
+          const wx = baseX + x;
 
-          const ao = computeQuadAO(world, x, y, z, Face.Up, corners);
-          addQuad(vertices, indices, corners, Face.Up, ao);
-        }
+          // Front (+Z)
+          if (!sampler.hasBlock(wx, wy, wz + 1)) {
+            const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
+              [wx, wy, wz + 1],
+              [wx + 1, wy, wz + 1],
+              [wx + 1, wy + 1, wz + 1],
+              [wx, wy + 1, wz + 1],
+            ];
 
-        // Left (-X)
-        if (!world.hasBlock(x - 1, y, z)) {
-          const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
-            [x, y, z],
-            [x, y, z + 1],
-            [x, y + 1, z + 1],
-            [x, y + 1, z],
-          ];
+            const ao = computeQuadAO(sampler, wx, wy, wz, Face.Front, corners);
+            addQuad(vertices, indices, corners, Face.Front, ao);
+          }
 
-          const ao = computeQuadAO(world, x, y, z, Face.Left, corners);
-          addQuad(vertices, indices, corners, Face.Left, ao);
-        }
+          // Up (+Y)
+          if (!sampler.hasBlock(wx, wy + 1, wz)) {
+            const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
+              [wx, wy + 1, wz],
+              [wx, wy + 1, wz + 1],
+              [wx + 1, wy + 1, wz + 1],
+              [wx + 1, wy + 1, wz],
+            ];
 
-        // Right (+X)
-        if (!world.hasBlock(x + 1, y, z)) {
-          const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
-            [x + 1, y, z],
-            [x + 1, y + 1, z],
-            [x + 1, y + 1, z + 1],
-            [x + 1, y, z + 1],
-          ];
-          addQuad(
-            vertices,
-            indices,
-            corners,
-            Face.Right,
-            computeQuadAO(world, x, y, z, Face.Right, corners),
-          );
-        }
+            const ao = computeQuadAO(sampler, wx, wy, wz, Face.Up, corners);
+            addQuad(vertices, indices, corners, Face.Up, ao);
+          }
 
-        // Bottom (-Y)
-        if (!world.hasBlock(x, y - 1, z)) {
-          const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
-            [x, y, z],
-            [x + 1, y, z],
-            [x + 1, y, z + 1],
-            [x, y, z + 1],
-          ];
-          addQuad(
-            vertices,
-            indices,
-            corners,
-            Face.Bottom,
-            computeQuadAO(world, x, y, z, Face.Bottom, corners),
-          );
-        }
+          // Left (-X)
+          if (!sampler.hasBlock(wx - 1, wy, wz)) {
+            const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
+              [wx, wy, wz],
+              [wx, wy, wz + 1],
+              [wx, wy + 1, wz + 1],
+              [wx, wy + 1, wz],
+            ];
 
-        // Back (-Z)
-        if (!world.hasBlock(x, y, z - 1)) {
-          const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
-            [x, y, z],
-            [x, y + 1, z],
-            [x + 1, y + 1, z],
-            [x + 1, y, z],
-          ];
-          addQuad(
-            vertices,
-            indices,
-            corners,
-            Face.Back,
-            computeQuadAO(world, x, y, z, Face.Back, corners),
-          );
+            const ao = computeQuadAO(sampler, wx, wy, wz, Face.Left, corners);
+            addQuad(vertices, indices, corners, Face.Left, ao);
+          }
+
+          // Right (+X)
+          if (!sampler.hasBlock(wx + 1, wy, wz)) {
+            const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
+              [wx + 1, wy, wz],
+              [wx + 1, wy + 1, wz],
+              [wx + 1, wy + 1, wz + 1],
+              [wx + 1, wy, wz + 1],
+            ];
+            addQuad(
+              vertices,
+              indices,
+              corners,
+              Face.Right,
+              computeQuadAO(sampler, wx, wy, wz, Face.Right, corners),
+            );
+          }
+
+          // Bottom (-Y)
+          if (!sampler.hasBlock(wx, wy - 1, wz)) {
+            const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
+              [wx, wy, wz],
+              [wx + 1, wy, wz],
+              [wx + 1, wy, wz + 1],
+              [wx, wy, wz + 1],
+            ];
+            addQuad(
+              vertices,
+              indices,
+              corners,
+              Face.Bottom,
+              computeQuadAO(sampler, wx, wy, wz, Face.Bottom, corners),
+            );
+          }
+
+          // Back (-Z)
+          if (!sampler.hasBlock(wx, wy, wz - 1)) {
+            const corners: readonly [Vec3, Vec3, Vec3, Vec3] = [
+              [wx, wy, wz],
+              [wx, wy + 1, wz],
+              [wx + 1, wy + 1, wz],
+              [wx + 1, wy, wz],
+            ];
+            addQuad(
+              vertices,
+              indices,
+              corners,
+              Face.Back,
+              computeQuadAO(sampler, wx, wy, wz, Face.Back, corners),
+            );
+          }
         }
       }
     }
-  }
 
-  return createMeshData(vertices, indices);
+    return createMeshData(vertices, indices);
+  }
 }

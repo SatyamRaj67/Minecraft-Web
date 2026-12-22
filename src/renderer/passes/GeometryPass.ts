@@ -13,6 +13,8 @@ import {
   TerrainAttribute,
   TerrainVertexLayout,
 } from "../Constants";
+import { FrameStats } from "../../debug/stats/FrameStats";
+import type { Chunk } from "../../core/world/Chunk";
 
 export class GeometryPass implements RenderPass {
   readonly name = "GeometryPass";
@@ -25,8 +27,7 @@ export class GeometryPass implements RenderPass {
   private objectBindGroup!: GPUBindGroup;
   private materialBindGroup!: GPUBindGroup;
 
-  private vertexBuffer: GPUBuffer | null = null;
-  private indexBuffer: GPUBuffer | null = null;
+  private chunks: readonly Chunk[] = [];
 
   private timestamp!: Timestamp;
 
@@ -57,9 +58,8 @@ export class GeometryPass implements RenderPass {
     this.materialBindGroup = materialBindGroup;
   }
 
-  setMesh(vertexBuffer: GPUBuffer, indexBuffer: GPUBuffer): void {
-    this.vertexBuffer = vertexBuffer;
-    this.indexBuffer = indexBuffer;
+  setChunks(chunks: readonly Chunk[]): void {
+    this.chunks = chunks;
   }
 
   execute(
@@ -70,13 +70,7 @@ export class GeometryPass implements RenderPass {
     const normalView = resources.get(RenderResource.GBUFFER_NORMAL);
     const depthView = resources.get(RenderResource.GBUFFER_DEPTH);
 
-    if (
-      !albedoView ||
-      !normalView ||
-      !depthView ||
-      !this.vertexBuffer ||
-      !this.indexBuffer
-    ) {
+    if (!albedoView || !normalView || !depthView) {
       Logger.error(this.name + ": missing required resource views");
       return;
     }
@@ -119,14 +113,21 @@ export class GeometryPass implements RenderPass {
     pass.setBindGroup(GeometryGroup.MATERIAL, this.materialBindGroup);
     pass.setBindGroup(GeometryGroup.OBJECT, this.objectBindGroup);
 
-    pass.setVertexBuffer(0, this.vertexBuffer);
-    pass.setIndexBuffer(this.indexBuffer, "uint16");
-    const indexCount = this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT;
-    pass.drawIndexed(indexCount);
+    for (const chunk of this.chunks) {
+      const gpu = chunk.gpuMesh;
+      if (!gpu || gpu.indexBuffer.size === 0) continue;
+      pass.setVertexBuffer(0, gpu.vertexBuffer);
+      pass.setIndexBuffer(gpu.indexBuffer, "uint32");
+      const indexCount = gpu.indexBuffer.size / Uint32Array.BYTES_PER_ELEMENT;
+      pass.drawIndexed(indexCount);
+
+      this.lastDrawCallCount++;
+      this.lastTriangleCount += indexCount / 3;
+    }
+
     pass.end();
 
-    this.lastDrawCallCount++;
-    this.lastTriangleCount += indexCount / 3;
+    FrameStats.increment(FrameStats.KEY.CHUNK_DRAWS, this.lastDrawCallCount);
   }
 
   onDestroy(): void {}

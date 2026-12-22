@@ -3,12 +3,12 @@ import {
   type DebugOverlay,
 } from "./DebugOverlay";
 import type { Player } from "../core/player/Player";
-import type { Chunk } from "../core/world/Chunk";
 import {
   defaultRenderSettings,
   renderSettings,
 } from "../renderer/RenderSettings";
 import type { FolderApi } from "tweakpane";
+import type { World } from "../core/world/World";
 
 export class DebugPanels {
   private overlay: DebugOverlay;
@@ -49,7 +49,7 @@ export class DebugPanels {
     });
   }
 
-  WorldPlugin(world: Chunk, expanded: boolean = false): void {
+  WorldPlugin(world: World, expanded: boolean = false): void {
     const state = {
       chunkGen: "0.00 ms",
     };
@@ -65,8 +65,8 @@ export class DebugPanels {
     });
 
     this.overlay.addPlugin(() => {
-      const snap = world.worldSnapshot();
-      state.chunkGen = `${snap.chunkGenTime.toFixed(2)} ms`;
+      // const snap = world.worldSnapshot();
+      // state.chunkGen = `${snap.chunkGenTime.toFixed(2)} ms`;
     });
   }
 

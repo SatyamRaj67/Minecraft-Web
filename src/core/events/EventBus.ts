@@ -15,6 +15,9 @@ export interface EngineEvents {
   "input:mouseDown": (button: number) => void;
   "input:mouseUp": (button: number) => void;
   "input:pointerLock": (locked: boolean) => void;
+
+  // World
+  "world:blockChanged": (x: number, y: number, z: number) => void;
 }
 
 // Internal helper so you don't have to fight generic types when storing handlers

@@ -7,6 +7,7 @@ import { Logger } from "../../debug/Logger";
 import { RenderResource } from "../Constants";
 import { FrameStats } from "../../debug/stats/FrameStats";
 import { FLOATS_PER_VERTEX, GPU_SHADOW_FORMAT } from "../../gpu/gpuLimits";
+import type { Chunk } from "../../core/world/Chunk";
 
 export const SHADOW_MAP_SIZE = 4096;
 
@@ -23,8 +24,7 @@ export class ShadowPass implements RenderPass {
   private lightBindGroup!: GPUBindGroup;
   private objectBindGroup!: GPUBindGroup;
 
-  private vertexBuffer: GPUBuffer | null = null;
-  private indexBuffer: GPUBuffer | null = null;
+  private chunks: readonly Chunk[] = [];
 
   private lightViewProj: Mat4 = mat4.identity();
 
@@ -67,9 +67,8 @@ export class ShadowPass implements RenderPass {
     this.objectBindGroup = objectBindGroup;
   }
 
-  setMesh(vertexBuffer: GPUBuffer, indexBuffer: GPUBuffer): void {
-    this.vertexBuffer = vertexBuffer;
-    this.indexBuffer = indexBuffer;
+  setChunks(chunks: readonly Chunk[]): void {
+    this.chunks = chunks;
   }
 
   //   ! AI MADE FUNCTION
@@ -122,7 +121,7 @@ export class ShadowPass implements RenderPass {
   ): void {
     const shadowMapView = resources.get(RenderResource.SHADOW_MAP);
 
-    if (!shadowMapView || !this.vertexBuffer || !this.indexBuffer) {
+    if (!shadowMapView) {
       Logger.error(`${this.name} missing required resource views`);
       return;
     }
@@ -145,15 +144,22 @@ export class ShadowPass implements RenderPass {
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.lightBindGroup);
     pass.setBindGroup(1, this.objectBindGroup);
-    pass.setVertexBuffer(0, this.vertexBuffer);
-    pass.setIndexBuffer(this.indexBuffer, "uint16");
 
-    const indexCount = this.indexBuffer.size / Uint16Array.BYTES_PER_ELEMENT;
-    pass.drawIndexed(indexCount);
+    for (const chunk of this.chunks) {
+      const gpuMesh = chunk.gpuMesh;
+      if (!gpuMesh || gpuMesh.indexBuffer.size === 0) continue;
+
+      pass.setVertexBuffer(0, gpuMesh.vertexBuffer);
+      pass.setIndexBuffer(gpuMesh.indexBuffer, "uint32");
+      const indexCount =
+        gpuMesh.indexBuffer.size / Uint32Array.BYTES_PER_ELEMENT;
+      pass.drawIndexed(indexCount);
+      this.lastDrawCallCount++;
+    }
+
     pass.end();
 
-    this.lastDrawCallCount++;
-    FrameStats.increment(FrameStats.KEY.SHADOW_DRAWS, 1);
+    FrameStats.increment(FrameStats.KEY.SHADOW_DRAWS, this.lastDrawCallCount);
   }
 
   onDestroy(): void {

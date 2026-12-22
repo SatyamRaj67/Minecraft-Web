@@ -6,11 +6,10 @@ import { GPUContext } from "../gpu/gpuContext";
 import { Renderer } from "../renderer/Renderer";
 import { InputManager } from "./input/InputManager";
 import { Player } from "./player/Player";
-import { Chunk } from "./world/Chunk";
-import { mesh } from "./world/mesher/NaiveMesher";
 import { Aside } from "../debug/Aside";
 import { globalBus } from "./events/EventBus";
 import { DebugPanels } from "../debug/DebugPanels";
+import { World } from "./world/World";
 
 export interface EngineConfig {
   canvas: HTMLCanvasElement;
@@ -29,7 +28,7 @@ export class Engine {
   private aside!: Aside;
   private debugOverlay!: DebugOverlay;
 
-  private world!: Chunk;
+  private world!: World;
 
   private renderer!: Renderer;
 
@@ -45,7 +44,7 @@ export class Engine {
     this.inputManager = new InputManager(config.canvas);
     this.player = new Player(this.inputManager);
 
-    this.world = new Chunk();
+    this.world = new World(gpu.device);
 
     // === Aside ===
     this.aside = new Aside(config.aside, gpu.device, gpu.format);
@@ -55,13 +54,11 @@ export class Engine {
       gpu.device,
       gpu.context,
       gpu.format,
+      this.world,
       this.player,
       this.aside,
     );
     await this.renderer.init(config.canvas.width, config.canvas.height);
-
-    const meshData = mesh(this.world);
-    this.renderer.setMesh(meshData);
 
     // === Debug Overlay ===
     this.debugOverlay = new DebugOverlay(config.canvas.parentElement);
@@ -116,6 +113,7 @@ export class Engine {
 
     this.player.update(dt);
     this.debugOverlay.update();
+    this.world.update(this.player.position);
     this.renderer.update();
 
     this.inputManager.endFrame();
@@ -129,6 +127,7 @@ export class Engine {
     this.renderer.destroy();
     this.debugOverlay.destroy();
     this.inputManager.destroy();
+    this.world.destroy();
     this.aside.destroy();
 
     globalBus.clear();

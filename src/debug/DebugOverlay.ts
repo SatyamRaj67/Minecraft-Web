@@ -3,6 +3,7 @@ import { Logger } from "./Logger";
 import { globalBus, type Unsubscribe } from "../core/events/EventBus";
 import { FolderApi, Pane } from "tweakpane";
 import * as EssentialsPlugin from "@tweakpane/plugin-essentials";
+import type { BindingApi } from "@tweakpane/core";
 
 type TimeUnit = "ns" | "us" | "ms" | "s";
 
@@ -19,6 +20,10 @@ export class DebugOverlay {
   private container: HTMLDivElement;
   private pane: Pane;
   private visible = true;
+
+  private gpuPassFolder!: FolderApi;
+  private readonly gpuPassState: Record<string, string> = {};
+  private readonly gpuPassBinding = new Map<string, BindingApi>();
 
   private plugins: Array<() => void> = [];
 
@@ -66,45 +71,52 @@ export class DebugOverlay {
     const perfTabs = perfFolder.addTab({
       pages: [{ title: "Frame" }, { title: "GPU" }],
     });
-    perfTabs.pages[0]!.addBinding(this.stats, "frame", {
-      readonly: true,
-      label: "Frame",
-      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
-    });
-    perfTabs.pages[0]!.addBinding(this.stats, "fps", {
+    const frameTab = perfTabs.pages[0]!;
+    frameTab.addBinding(this.graphs, "fps", {
       readonly: true,
       label: "FPS",
       view: "graph",
+      min: 0,
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-    perfTabs.pages[0]!.addBinding(this.stats, "cpu", {
+    frameTab.addBinding(this.stats, "fps", {
+      readonly: true,
+      label: "FPS",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    frameTab.addBinding(this.stats, "cpu", {
       readonly: true,
       label: "CPU",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-    perfTabs.pages[0]!.addBinding(this.stats, "gpu", {
+    frameTab.addBinding(this.stats, "gpu", {
       readonly: true,
       label: "GPU",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-    perfTabs.pages[0]!.addBinding(this.stats, "total", {
+    frameTab.addBinding(this.stats, "total", {
       readonly: true,
       label: "TOTAL",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-
-    // === GPU Passes Folder ===
-    const gpuFolder = perfFolder.addFolder({
-      title: "GPU Passes",
-      expanded: false,
+    frameTab.addBinding(this.stats, "frame", {
+      readonly: true,
+      label: "Frame #",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
-    gpuFolder.addBinding(this.graphs, "gpuMs", {
+
+    const gpuTab = perfTabs.pages[1]!;
+    gpuTab.addBinding(this.graphs, "gpuMs", {
       readonly: true,
       label: "GPU (ms)",
       view: "graph",
       min: 0,
-      max: 16,
+      max: 16.6,
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    this.gpuPassFolder = gpuTab.addFolder({
+      title: "Passes",
+      expanded: true,
     });
 
     // === Render & Memory Folder ===
@@ -192,14 +204,12 @@ export class DebugOverlay {
     } FPS)`;
 
     this.stats.drawCalls = String(raw[K.DRAW_CALLS] ?? 0);
-    this.stats.triangles = String(raw[K.TRIANGLES] ?? 0);
-    // this.stats.triangles = this.unitStr(raw[K.TRIANGLES] ?? 0);
+    this.stats.triangles = this.unitStr(raw[K.TRIANGLES] ?? 0);
 
     this.stats.vram = this.memoryStr(raw[K.VRAM_BYTES] ?? 0);
     this.stats.jsHeap = this.memoryStr(raw[K.JS_HEAP_BYTES] ?? 0);
 
-    // const worldSnap = this.world.worldSnapshot();
-    // this.stats.chunkGen = this.frameStr(worldSnap.chunkGenTime, "ms", "ms");
+    this.syncGpuPasses(frameSnap.gpuPasses);
 
     for (const fn of this.plugins) fn();
   }
@@ -207,17 +217,18 @@ export class DebugOverlay {
   destroy(): void {
     for (const unsub of this.unsubs) unsub();
     this.unsubs.length = 0;
+    this.gpuPassBinding.clear();
     this.plugins.length = 0;
     this.pane.dispose();
     this.container.remove();
     Logger.info("DebugOverlay: destroyed");
   }
 
-  // private unitStr(n: number): string {
-  //   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  //   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  //   return String(Math.round(n));
-  // }
+  private unitStr(n: number): string {
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+    return String(Math.round(n));
+  }
 
   private memoryStr(bytes: number): string {
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -242,5 +253,40 @@ export class DebugOverlay {
     if (Math.abs(us) >= 1) return `${us.toFixed(2)} us`;
 
     return `${(seconds * 1_000_000_000).toFixed(2)} ns`;
+  }
+
+  private syncGpuPasses(
+    passes: readonly { label: string; smoothDurationNs: number }[],
+  ): void {
+    const activeLabels = new Set<string>();
+
+    for (const pass of passes) {
+      activeLabels.add(pass.label);
+      this.gpuPassState[pass.label] = this.frameStr(
+        pass.smoothDurationNs,
+        "ns",
+      );
+
+      if (!this.gpuPassBinding.has(pass.label)) {
+        const binding = this.gpuPassFolder.addBinding(
+          this.gpuPassState,
+          pass.label,
+          {
+            readonly: true,
+            label: pass.label,
+            interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+          },
+        );
+        this.gpuPassBinding.set(pass.label, binding);
+      }
+    }
+
+    for (const [label, binding] of this.gpuPassBinding) {
+      if (!activeLabels.has(label)) {
+        binding.dispose();
+        this.gpuPassBinding.delete(label);
+        delete this.gpuPassState[label];
+      }
+    }
   }
 }
