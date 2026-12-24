@@ -18,7 +18,7 @@ export class Player {
   private inputManager: InputManager;
 
   constructor(inputManager: InputManager) {
-    this.position = [0, 0, 0];
+    this.position = [0, 69, 0];
     this.velocity = [0, 0, 0];
     this.rotation = [225, 0];
 
