@@ -20,6 +20,8 @@ export interface RenderSettings {
 
   fogStart: number;
   fogEnd: number;
+
+  freezeFrustum: boolean;
 }
 
 export function defaultRenderSettings(): RenderSettings {
@@ -39,6 +41,8 @@ export function defaultRenderSettings(): RenderSettings {
 
     fogStart: 120.0,
     fogEnd: 280.0,
+
+    freezeFrustum: false,
   };
 }
 

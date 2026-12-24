@@ -8,8 +8,9 @@ import { RenderResource } from "../Constants";
 import { FrameStats } from "../../debug/stats/FrameStats";
 import { FLOATS_PER_VERTEX, GPU_SHADOW_FORMAT } from "../../gpu/gpuLimits";
 import type { Chunk } from "../../core/world/chunk/Chunk";
+import type { Frustum } from "../Frustum";
 
-export const SHADOW_MAP_SIZE = 4096;
+export const SHADOW_MAP_SIZE = 2048;
 
 export class ShadowPass implements RenderPass {
   readonly name = "ShadowPass";
@@ -23,6 +24,8 @@ export class ShadowPass implements RenderPass {
   private lightUniformBuffer!: GpuBuffer;
   private lightBindGroup!: GPUBindGroup;
   private objectBindGroup!: GPUBindGroup;
+
+  private frustum: Frustum | null = null;
 
   private chunks: readonly Chunk[] = [];
 
@@ -69,6 +72,10 @@ export class ShadowPass implements RenderPass {
 
   setChunks(chunks: readonly Chunk[]): void {
     this.chunks = chunks;
+  }
+
+  setFrustum(frustum: Frustum): void {
+    this.frustum = frustum;
   }
 
   //   ! AI MADE FUNCTION
@@ -145,9 +152,25 @@ export class ShadowPass implements RenderPass {
     pass.setBindGroup(0, this.lightBindGroup);
     pass.setBindGroup(1, this.objectBindGroup);
 
+    const frustum = this.frustum;
+
     for (const chunk of this.chunks) {
       const gpuMesh = chunk.gpuMesh;
       if (!gpuMesh || gpuMesh.indexBuffer.size === 0) continue;
+
+      if (
+        frustum &&
+        !frustum.intersectsAABB(
+          chunk.minX,
+          chunk.minY,
+          chunk.minZ,
+          chunk.maxX,
+          chunk.maxY,
+          chunk.maxZ,
+        )
+      ) {
+        continue;
+      }
 
       pass.setVertexBuffer(0, gpuMesh.vertexBuffer);
       pass.setIndexBuffer(gpuMesh.indexBuffer, "uint32");
@@ -200,7 +223,7 @@ export class ShadowPass implements RenderPass {
       },
       primitive: {
         topology: "triangle-list",
-        // cullMode: "back",
+        cullMode: "back",
       },
     });
   }

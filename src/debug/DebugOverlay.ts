@@ -42,6 +42,8 @@ export class DebugOverlay {
     total: "0.00 ms",
     drawCalls: "0",
     triangles: "0",
+    chunkDraws: "0",
+    culledChunks: "0",
     vram: "0.0 MB",
     jsHeap: "0.0 MB",
   };
@@ -124,10 +126,12 @@ export class DebugOverlay {
       title: "Render & Memory",
     });
     const renderAndMemoryTabs = renderAndMemoryFolder.addTab({
-      pages: [{ title: "Render" }, { title: "Memory" }],
+      pages: [{ title: "Render" }, { title: "Memory" }, { title: "Chunk" }],
     });
     const renderFolder = renderAndMemoryTabs.pages[0]!;
     const memoryFolder = renderAndMemoryTabs.pages[1]!;
+    const chunkFolder = renderAndMemoryTabs.pages[2]!;
+
     renderFolder.addBinding(this.stats, "drawCalls", {
       readonly: true,
       label: "Draw Calls",
@@ -146,6 +150,16 @@ export class DebugOverlay {
     memoryFolder.addBinding(this.stats, "jsHeap", {
       readonly: true,
       label: "JS Heap",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    chunkFolder.addBinding(this.stats, "chunkDraws", {
+      readonly: true,
+      label: "Chunk Draws",
+      interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+    chunkFolder.addBinding(this.stats, "culledChunks", {
+      readonly: true,
+      label: "Culled Chunks",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
     });
 
@@ -205,6 +219,9 @@ export class DebugOverlay {
 
     this.stats.drawCalls = String(raw[K.DRAW_CALLS] ?? 0);
     this.stats.triangles = this.unitStr(raw[K.TRIANGLES] ?? 0);
+
+    this.stats.chunkDraws = String(raw[K.CHUNK_DRAWS] ?? 0);
+    this.stats.culledChunks = String(raw[K.CULLED_CHUNKS] ?? 0);
 
     this.stats.vram = this.memoryStr(raw[K.VRAM_BYTES] ?? 0);
     this.stats.jsHeap = this.memoryStr(raw[K.JS_HEAP_BYTES] ?? 0);

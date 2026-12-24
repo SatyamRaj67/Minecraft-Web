@@ -32,6 +32,7 @@ import { SHADOW_MAP_SIZE, ShadowPass } from "./passes/ShadowPass";
 import { globalBus, type Unsubscribe } from "../core/events/EventBus";
 import { getSunDir, renderSettings } from "./RenderSettings";
 import type { World } from "../core/world/World";
+import { Frustum } from "./Frustum";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -48,14 +49,14 @@ export class Renderer {
   private objectUniformBuffer!: GpuBuffer;
 
   private textureBindGroup!: GPUBindGroup;
+  private textures: Textures;
   private texture!: GPUTexture;
 
-  private vertexBuffer!: GPUBuffer;
-  private indexBuffer!: GPUBuffer;
-  private wireframeIndexBuffer!: GPUBuffer;
+  private frustumFrozen = false;
+  private readonly cameraFrustum = new Frustum();
+  private readonly shadowFrustum = new Frustum();
 
   private timestamp!: Timestamp;
-  private textures: Textures;
 
   private unsubs: Unsubscribe[] = [];
 
@@ -290,8 +291,6 @@ export class Renderer {
   }
 
   destroy(): void {
-    this.vertexBuffer.destroy();
-    this.indexBuffer.destroy();
     this.graph.destroy();
     this.texture.destroy();
     this.timestamp.destroy();
@@ -304,7 +303,6 @@ export class Renderer {
 
     this.frameUniformBuffer.destroy();
     this.objectUniformBuffer.destroy();
-    this.wireframeIndexBuffer.destroy();
 
     for (const unsub of this.unsubs) unsub();
     this.unsubs.length = 0;
@@ -459,6 +457,24 @@ export class Renderer {
       fogStart: renderSettings.fogStart,
       fogEnd: renderSettings.fogEnd,
     });
+
+    if (!renderSettings.freezeFrustum) {
+      this.cameraFrustum.setFromViewProj(viewProj);
+      if (this.frustumFrozen) {
+        this.wireframePass.setFrozenFrustum(null);
+        this.frustumFrozen = false;
+      }
+    } else if (!this.frustumFrozen) {
+      const corners = this.cameraFrustum.extractCorners(invViewProj);
+      this.wireframePass.setFrozenFrustum(corners);
+      this.frustumFrozen = true;
+    }
+
+    this.geometryPass.setFrustum(this.cameraFrustum);
+    this.wireframePass.setFrustum(this.cameraFrustum);
+
+    this.shadowFrustum.setFromViewProj(lightViewProj);
+    this.shadowPass.setFrustum(this.shadowFrustum);
   }
 
   private buildObjectBuffer(): void {
@@ -471,7 +487,7 @@ export class Renderer {
 
   private estimateVRAMUsage(): number {
     let total = 0;
-    total += this.world.chunks.estimateVRAMUsage()
+    total += this.world.chunks.estimateVRAMUsage();
     if (this.frameUniformBuffer) total += this.frameUniformBuffer.byteSize;
     if (this.objectUniformBuffer) total += this.objectUniformBuffer.byteSize;
     if (this.texture) total += this.texture.width * this.texture.height * 4;

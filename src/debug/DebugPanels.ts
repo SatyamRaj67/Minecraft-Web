@@ -14,6 +14,7 @@ import { NaiveMesher } from "../core/world/mesher/NaiveMesher";
 import { GreedyMesher } from "../core/world/mesher/GreedyMesher";
 import { BinaryGreedyMesher } from "../core/world/mesher/BinaryGreedyMesher";
 import type { ChunkManagerConfig } from "../core/world/chunk/ChunkManager";
+import { globalBus } from "../core/events/EventBus";
 
 export class DebugPanels {
   private overlay: DebugOverlay;
@@ -80,16 +81,17 @@ export class DebugPanels {
     const folder = this.overlay.addFolder("World", expanded);
 
     const mesherAndBenchTabs = folder.addTab({
-      pages: [{ title: "Mesher" }, { title: "Info" }],
+      pages: [{ title: "Mesher" }, { title: "Info" }, { title: "Culling" }],
     });
     const mesherFolder = mesherAndBenchTabs.pages[0]!;
     const benchFolder = mesherAndBenchTabs.pages[1]!;
+    const cullingFolder = mesherAndBenchTabs.pages[2]!;
 
     mesherFolder
       .addBinding(state, "active", {
         label: "Algorithm",
         options: {
-          Naive: naive.name,
+          "Don't do this to me": naive.name,
           "Classic Greedy": greedy.name,
           "Binary Greedy": binary.name,
         },
@@ -118,6 +120,21 @@ export class DebugPanels {
       readonly: true,
       label: "Avg Chunk: ",
       interval: DEBUG_OVERLAY_UPDATE_INTERVAL,
+    });
+
+    const freezeBinding = cullingFolder.addBinding(
+      renderSettings,
+      "freezeFrustum",
+      {
+        label: "Freeze Frustum",
+      },
+    );
+
+    globalBus.on("input:keyDown", (code, repeat) => {
+      if (!repeat && code == "KeyF") {
+        renderSettings.freezeFrustum = !renderSettings.freezeFrustum;
+        freezeBinding.refresh();
+      }
     });
 
     folder.addButton({ title: "Remesh All" }).on("click", () => {

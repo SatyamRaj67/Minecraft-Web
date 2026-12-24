@@ -10,6 +10,7 @@ import { Aside } from "../debug/Aside";
 import { globalBus } from "./events/EventBus";
 import { DebugPanels } from "../debug/DebugPanels";
 import { World } from "./world/World";
+import { renderSettings } from "../renderer/RenderSettings";
 
 export interface EngineConfig {
   canvas: HTMLCanvasElement;
@@ -113,7 +114,9 @@ export class Engine {
 
     this.player.update(dt);
     this.debugOverlay.update();
-    this.world.update(this.player.position);
+    if (!renderSettings.freezeFrustum) {
+      this.world.update(this.player.position);
+    }
     this.renderer.update();
 
     this.inputManager.endFrame();

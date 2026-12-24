@@ -15,11 +15,13 @@ import {
 } from "../Constants";
 import { FrameStats } from "../../debug/stats/FrameStats";
 import type { Chunk } from "../../core/world/chunk/Chunk";
+import type { Frustum } from "../Frustum";
 
 export class GeometryPass implements RenderPass {
   readonly name = "GeometryPass";
   lastDrawCallCount = 0;
   lastTriangleCount = 0;
+  private lastCulledCount = 0;
 
   private pipeline!: GPURenderPipeline;
 
@@ -28,6 +30,8 @@ export class GeometryPass implements RenderPass {
   private materialBindGroup!: GPUBindGroup;
 
   private chunks: readonly Chunk[] = [];
+
+  private frustum: Frustum | null = null;
 
   private timestamp!: Timestamp;
 
@@ -46,6 +50,10 @@ export class GeometryPass implements RenderPass {
     return this.pipeline;
   }
 
+  getLastCulledCount(): number {
+    return this.lastCulledCount;
+  }
+
   onResize(_w: number, _h: number): void {}
 
   setBindGroups(
@@ -60,6 +68,10 @@ export class GeometryPass implements RenderPass {
 
   setChunks(chunks: readonly Chunk[]): void {
     this.chunks = chunks;
+  }
+
+  setFrustum(frustum: Frustum): void {
+    this.frustum = frustum;
   }
 
   execute(
@@ -77,6 +89,7 @@ export class GeometryPass implements RenderPass {
 
     this.lastDrawCallCount = 0;
     this.lastTriangleCount = 0;
+    this.lastCulledCount = 0;
 
     const renderPassDescriptor: GPURenderPassDescriptor = {
       label: this.name,
@@ -113,12 +126,30 @@ export class GeometryPass implements RenderPass {
     pass.setBindGroup(GeometryGroup.MATERIAL, this.materialBindGroup);
     pass.setBindGroup(GeometryGroup.OBJECT, this.objectBindGroup);
 
+    const frustum = this.frustum;
+
     for (const chunk of this.chunks) {
       const gpu = chunk.gpuMesh;
       if (!gpu || gpu.indexBuffer.size === 0) continue;
+
+      if (
+        frustum &&
+        !frustum.intersectsAABB(
+          chunk.minX,
+          chunk.minY,
+          chunk.minZ,
+          chunk.maxX,
+          chunk.maxY,
+          chunk.maxZ,
+        )
+      ) {
+        this.lastCulledCount++;
+        continue;
+      }
+      const indexCount = gpu.indexBuffer.size / Uint32Array.BYTES_PER_ELEMENT;
+
       pass.setVertexBuffer(0, gpu.vertexBuffer);
       pass.setIndexBuffer(gpu.indexBuffer, "uint32");
-      const indexCount = gpu.indexBuffer.size / Uint32Array.BYTES_PER_ELEMENT;
       pass.drawIndexed(indexCount);
 
       this.lastDrawCallCount++;
@@ -128,6 +159,7 @@ export class GeometryPass implements RenderPass {
     pass.end();
 
     FrameStats.increment(FrameStats.KEY.CHUNK_DRAWS, this.lastDrawCallCount);
+    FrameStats.increment(FrameStats.KEY.CULLED_CHUNKS, this.lastCulledCount);
   }
 
   onDestroy(): void {}
