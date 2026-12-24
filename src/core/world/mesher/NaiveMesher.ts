@@ -3,7 +3,7 @@ import {
   CHUNK_SIZE_Y,
   CHUNK_SIZE_Z,
 } from "../../../gpu/gpuLimits";
-import { Block, type Chunk } from "../Chunk";
+import { Block, type Chunk } from "../chunk/Chunk";
 import {
   computePackedAO,
   emptyMeshData,

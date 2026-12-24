@@ -1,16 +1,26 @@
 import { CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z } from "../../gpu/gpuLimits";
-import { Block, type Chunk } from "./Chunk";
+import { Block } from "./chunk/Chunk";
+
+export interface ChunkData {
+  blocks: Uint8Array | null;
+  solidCount: number;
+}
 
 export class TerrainGenerator {
-  generate(chunk: Chunk): void {
-    const blocks = chunk.getMutableBlocks();
-    const baseY = chunk.cy * CHUNK_SIZE_Y;
+  generate(
+    cx: number, 
+    cy: number, 
+    cz: number
+  ): ChunkData {
+    const baseY = cy * CHUNK_SIZE_Y;
 
     // Fast path: whole chunk is above the flat test surface
     if (baseY >= 16) {
-      chunk.recountSolid();
-      return;
+      return { blocks: null, solidCount: 0 };
     }
+
+    const blocks = new Uint8Array(CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z);
+    let solidCount = 0;
 
     for (let y = 0; y < CHUNK_SIZE_Y; y++) {
       const wy = baseY + y;
@@ -20,10 +30,14 @@ export class TerrainGenerator {
         for (let x = 0; x < CHUNK_SIZE_X; x++) {
           const idx = (y << 10) | (z << 5) | x;
           blocks[idx] = Block.Deepslate;
+          solidCount++;
         }
       }
     }
 
-    chunk.recountSolid();
+    return {
+      blocks: solidCount > 0 ? blocks : null,
+      solidCount,
+    };
   }
 }

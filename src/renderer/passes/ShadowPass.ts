@@ -7,7 +7,7 @@ import { Logger } from "../../debug/Logger";
 import { RenderResource } from "../Constants";
 import { FrameStats } from "../../debug/stats/FrameStats";
 import { FLOATS_PER_VERTEX, GPU_SHADOW_FORMAT } from "../../gpu/gpuLimits";
-import type { Chunk } from "../../core/world/Chunk";
+import type { Chunk } from "../../core/world/chunk/Chunk";
 
 export const SHADOW_MAP_SIZE = 4096;
 

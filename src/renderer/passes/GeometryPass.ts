@@ -14,7 +14,7 @@ import {
   TerrainVertexLayout,
 } from "../Constants";
 import { FrameStats } from "../../debug/stats/FrameStats";
-import type { Chunk } from "../../core/world/Chunk";
+import type { Chunk } from "../../core/world/chunk/Chunk";
 
 export class GeometryPass implements RenderPass {
   readonly name = "GeometryPass";

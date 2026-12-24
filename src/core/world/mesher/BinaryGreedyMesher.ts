@@ -5,7 +5,7 @@
  */
 
 import { CHUNK_SHIFT, CHUNK_SIZE } from "../../../gpu/gpuLimits";
-import { Block, type Chunk } from "../Chunk";
+import { Block, type Chunk } from "../chunk/Chunk";
 import type { BlockSampler, MeshData, Mesher } from "./Mesher";
 import {
   canMergeU,

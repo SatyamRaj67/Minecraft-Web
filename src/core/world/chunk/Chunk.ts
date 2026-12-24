@@ -4,8 +4,8 @@ import {
   CHUNK_SIZE_Y,
   CHUNK_SIZE_Z,
   CHUNK_VOLUME,
-} from "../../gpu/gpuLimits";
-import type { MeshData } from "./mesher/Mesher";
+} from "../../../gpu/gpuLimits";
+import type { MeshData } from "../mesher/Mesher";
 
 export type BlockId = (typeof Block)[keyof typeof Block];
 export const Block = {
@@ -15,10 +15,14 @@ export const Block = {
 
 export const ChunkState = {
   Empty: 0,
-  Generated: 1,
-  Ready: 2,
+  Generating: 1,
+  Generated: 2,
+  Ready: 3,
 } as const;
 export type ChunkState = (typeof ChunkState)[keyof typeof ChunkState];
+
+// Shared readonly empty blocks for empty chunks to avoid allocating new memory
+const EMPTY_BLOCKS = new Uint8Array(CHUNK_VOLUME).fill(Block.Air);
 
 export interface ChunkGpuMesh {
   vertexBuffer: GPUBuffer;
@@ -44,11 +48,15 @@ export class Chunk {
 
   state: ChunkState = ChunkState.Empty;
   dirty: boolean = false;
+  isMeshing: boolean = false;
+
+  /** This is used to determine which is the last update entry specially under race conditions or one meshers wasn't able to complete like the Naive while BinaryGreedy did ASAP */
+  version: number = 0;
 
   gpuMesh: ChunkGpuMesh | null = null;
 
-  private readonly blocks = new Uint8Array(CHUNK_VOLUME);
-  private solidCount = 0;
+  private blocks: Uint8Array = EMPTY_BLOCKS;
+  private solidCount: number = 0;
 
   constructor(cx: number, cy: number, cz: number, key: string) {
     this.cx = cx;
@@ -62,15 +70,6 @@ export class Chunk {
     this.maxX = this.minX + CHUNK_SIZE_X;
     this.maxY = this.minY + CHUNK_SIZE_Y;
     this.maxZ = this.minZ + CHUNK_SIZE_Z;
-
-    // const startTimestamp = performance.now();
-
-    // this.fillLayer(0, Block.Deepslate);
-    // this.fillBox(4, 1, 4, 8, 3, 8, Block.Deepslate);
-    // this.fillBox(6, 1, 8, 8, 2, 10, Block.Deepslate);
-    // this.fillBox(8, 1, 8, 9, 8, 9, Block.Deepslate);
-
-    // this.chunkGenTime = performance.now() - startTimestamp;
   }
 
   /** Clears the grid back to Air without allocating new memory. */
@@ -129,10 +128,15 @@ export class Chunk {
     const prev = this.blocks[idx]!;
     if (prev === block) return false;
 
+    if (this.blocks === EMPTY_BLOCKS) {
+      this.blocks = new Uint8Array(CHUNK_VOLUME);
+    }
+
     if (prev === Block.Air && block !== Block.Air) this.solidCount++;
     else if (prev !== Block.Air && block === Block.Air) this.solidCount--;
 
     this.blocks[idx] = block;
+    this.version++;
     return true;
   }
 
@@ -162,6 +166,12 @@ export class Chunk {
       if (this.blocks[i]! !== Block.Air) count++;
     }
     this.solidCount = count;
+  }
+
+  // === Web Worker Helpers ===
+  setBlocks(blocks: Uint8Array | null, solidCount: number): void {
+    this.blocks = blocks ?? EMPTY_BLOCKS;
+    this.solidCount = solidCount;
   }
 
   // === Shade Helpers ===

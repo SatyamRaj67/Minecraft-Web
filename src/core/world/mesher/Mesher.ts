@@ -1,4 +1,4 @@
-import type { BlockId, Chunk } from "../Chunk";
+import type { BlockId } from "../chunk/Chunk";
 
 export interface BlockSampler {
   getBlock(x: number, y: number, z: number): BlockId;

@@ -1,5 +1,5 @@
 import { CHUNK_SHIFT, CHUNK_SIZE } from "../../../gpu/gpuLimits";
-import { Block, type Chunk } from "../Chunk";
+import { Block, type Chunk } from "../chunk/Chunk";
 import {
   canMergeU,
   canMergeV,

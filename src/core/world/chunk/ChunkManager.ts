@@ -1,18 +1,19 @@
 const EMA_ALPHA = 0.15;
 
-import { FrameStats } from "../../debug/stats/FrameStats";
+import { FrameStats } from "../../../debug/stats/FrameStats";
 import {
   CHUNK_MASK,
   CHUNK_SHIFT,
   CHUNK_SIZE_X,
   CHUNK_SIZE_Y,
   CHUNK_SIZE_Z,
-} from "../../gpu/gpuLimits";
-import { globalBus } from "../events/EventBus";
+} from "../../../gpu/gpuLimits";
+import { globalBus } from "../../events/EventBus";
 import { Block, Chunk, ChunkState, type BlockId } from "./Chunk";
 import { ChunkSampler } from "./ChunkSampler";
-import type { BlockSampler, Mesher } from "./mesher/Mesher";
-import { TerrainGenerator } from "./TerrainGenerator";
+import type { BlockSampler, Mesher } from "../mesher/Mesher";
+import { WorldWorkerPool } from "../worker/worldWorkerPool";
+import { packBlocks } from "../worker/workerProtocol";
 
 export interface MesherBenchResult {
   name: string;
@@ -34,8 +35,9 @@ export function chunkKey(cx: number, cy: number, cz: number): string {
 
 export class ChunkManager implements BlockSampler {
   private readonly device: GPUDevice;
-  private readonly generator: TerrainGenerator;
   private mesher: Mesher;
+
+  private readonly workerPool = new WorldWorkerPool();
 
   private readonly chunks: Map<string, Chunk> = new Map();
   private renderableList: Chunk[] = [];
@@ -53,7 +55,6 @@ export class ChunkManager implements BlockSampler {
 
   renderDistance: number;
   readonly minChunkY: number;
-  frameBudgetMs: number;
 
   private lastPlayerCX = Number.NaN;
   private lastPlayerCY = Number.NaN;
@@ -67,10 +68,6 @@ export class ChunkManager implements BlockSampler {
     this.mesher = mesher;
     this.renderDistance = config?.renderDistance ?? 3;
     this.minChunkY = 0;
-
-    this.frameBudgetMs = config?.frameBudgetMs ?? 3.5;
-
-    this.generator = new TerrainGenerator();
   }
 
   // === Mesher Functions ===
@@ -81,26 +78,25 @@ export class ChunkManager implements BlockSampler {
   setMesher(mesher: Mesher): void {
     if (this.mesher == mesher) return;
     this.mesher = mesher;
+    this.avgMeshMs = 0;
+    this.lastMeshMs = 0;
 
-    for (const chunk of this.chunks.values()) {
-      if (chunk.state === ChunkState.Ready) {
-        chunk.dirty = true;
-      }
-    }
+    this.remeshAll();
   }
 
   // === Configuration Functions ===
   setConfig(config: ChunkManagerConfig): void {
+    const previousRenderDistance = this.renderDistance;
+
     if (config.renderDistance !== undefined) {
       this.renderDistance = config.renderDistance;
     }
-    if (config.frameBudgetMs !== undefined) {
-      this.frameBudgetMs = config.frameBudgetMs;
-    }
 
     // Stop Updating each time
-    const previousRenderDistance = this.renderDistance;
-    if (this.renderDistance !== previousRenderDistance) {
+    if (
+      this.renderDistance !== previousRenderDistance &&
+      !Number.isNaN(this.lastPlayerCX)
+    ) {
       this.syncChunks(this.lastPlayerCX, this.lastPlayerCY, this.lastPlayerCZ);
     }
   }
@@ -114,7 +110,7 @@ export class ChunkManager implements BlockSampler {
     if (cy < this.minChunkY) return 0;
 
     const chunk = this.chunks.get(chunkKey(cx, cy, cz));
-    if (!chunk || chunk.state === ChunkState.Empty) return Block.Air;
+    if (!chunk || chunk.state < ChunkState.Generated) return Block.Air;
 
     return chunk.getBlock(wx & CHUNK_MASK, wy & CHUNK_MASK, wz & CHUNK_MASK);
   }
@@ -131,7 +127,7 @@ export class ChunkManager implements BlockSampler {
     if (cy < this.minChunkY) return false;
 
     const chunk = this.chunks.get(chunkKey(cx, cy, cz));
-    if (!chunk || chunk.state === ChunkState.Empty) return false;
+    if (!chunk || chunk.state < ChunkState.Generated) return false;
 
     const lx = wx & CHUNK_MASK;
     const ly = wy & CHUNK_MASK;
@@ -156,6 +152,7 @@ export class ChunkManager implements BlockSampler {
           const neighbor = this.chunks.get(chunkKey(cx + dx, cy + dy, cz + dz));
           if (neighbor && neighbor.state === ChunkState.Ready) {
             neighbor.dirty = true;
+            neighbor.version++;
           }
         }
       }
@@ -167,6 +164,8 @@ export class ChunkManager implements BlockSampler {
   }
 
   update(playerPos: readonly [number, number, number]): void {
+    const t0 = performance.now();
+
     const playerCX = Math.floor(playerPos[0] / CHUNK_SIZE_X);
     const playerCY = Math.floor(playerPos[1] / CHUNK_SIZE_Y);
     const playerCZ = Math.floor(playerPos[2] / CHUNK_SIZE_Z);
@@ -183,68 +182,117 @@ export class ChunkManager implements BlockSampler {
       this.syncChunks(playerCX, playerCY, playerCZ);
     }
 
-    const startTime = performance.now();
-    const deadlineTime = startTime + this.frameBudgetMs;
+    // Drain completed worker responses get to see another day
+    for (const response of this.workerPool.drainCompleted()) {
+      const chunk = this.chunks.get(response.key);
+      if (!chunk) continue;
 
-    const toGen: Chunk[] = [];
-    const toMesh: Chunk[] = [];
-
-    for (const chunk of this.chunks.values()) {
-      if (chunk.state === ChunkState.Empty) {
-        toGen.push(chunk);
-      } else if (
-        (chunk.state === ChunkState.Generated || chunk.dirty) &&
-        this.withinRenderDistance(chunk, playerCX, playerCY, playerCZ) &&
-        this.hasAllNeighborsGenerated(chunk)
-      ) {
-        toMesh.push(chunk);
+      if (response.type === "generated") {
+        chunk.setBlocks(response.blocks, response.solidCount);
+        chunk.state = ChunkState.Generated;
+        continue;
       }
-    }
 
-    // Using simpler distance metric
-    const distSq = (c: Chunk): number => {
-      const dx = c.cx - playerCX;
-      const dy = c.cy - playerCY;
-      const dz = c.cz - playerCZ;
+      // type === "meshed"
+      chunk.isMeshing = false;
 
-      return dx * dx + dy * dy + dz * dz;
-    };
+      if (response.version !== chunk.version) continue; // Ignore stale responses
 
-    toMesh.sort((a, b) => {
-      if (a.dirty !== b.dirty) return a.dirty ? -1 : 1;
-      return distSq(a) - distSq(b);
-    });
-    toGen.sort((a, b) => distSq(a) - distSq(b));
-
-    for (const chunk of toGen) {
-      if (performance.now() >= deadlineTime) break;
-      this.generator.generate(chunk);
-      chunk.state = ChunkState.Generated;
-    }
-
-    for (const chunk of toMesh) {
-      if (performance.now() >= deadlineTime) break;
-
-      const meshStart = performance.now();
-      const sampler = this.chunkSampler.bind(chunk, this.getChunkByCoords);
-      const mesh = this.mesher.mesh(chunk, sampler);
-
-      this.lastMeshMs = performance.now() - meshStart;
+      this.lastMeshMs = response.durationMs;
       this.avgMeshMs =
         this.avgMeshMs === 0
           ? this.lastMeshMs
           : this.avgMeshMs * (1 - EMA_ALPHA) + this.lastMeshMs * EMA_ALPHA;
 
-      chunk.uploadMesh(this.device, mesh);
+      chunk.uploadMesh(this.device, {
+        vertices: response.vertices,
+        indices: response.indices,
+        wireframeIndices: response.wireframeIndices,
+      });
       chunk.state = ChunkState.Ready;
       chunk.dirty = false;
       this.renderableDirty = true;
     }
 
-    FrameStats.setGauge(
-      FrameStats.KEY.CHUNK_GEN_MS,
-      performance.now() - startTime,
-    );
+    // Now we check for the capacity of workers and then give more pending jobs to the slaves.
+    let capacity = this.workerPool.availableCapacity;
+    if (capacity > 0) {
+      const toGen: Chunk[] = [];
+      const toMesh: Chunk[] = [];
+
+      for (const chunk of this.chunks.values()) {
+        if (chunk.state === ChunkState.Empty) {
+          toGen.push(chunk);
+        } else if (
+          (chunk.state === ChunkState.Generated || chunk.dirty) &&
+          !chunk.isMeshing &&
+          this.withinRenderDistance(chunk, playerCX, playerCY, playerCZ) &&
+          this.hasAllNeighborsGenerated(chunk)
+        ) {
+          if (chunk.isEmpty) {
+            chunk.destroyMesh();
+            chunk.state = ChunkState.Ready;
+            chunk.dirty = false;
+            this.renderableDirty = true;
+          } else {
+            toMesh.push(chunk);
+          }
+        }
+      }
+
+      // Using simpler distance metric is to not convert to sqrt for performance
+      const distSq = (c: Chunk): number => {
+        const dx = c.cx - playerCX;
+        const dy = c.cy - playerCY;
+        const dz = c.cz - playerCZ;
+
+        return dx * dx + dy * dy + dz * dz;
+      };
+
+      toMesh.sort((a, b) => {
+        if (a.dirty !== b.dirty) return a.dirty ? -1 : 1;
+        return distSq(a) - distSq(b);
+      });
+      toGen.sort((a, b) => distSq(a) - distSq(b));
+
+      for (const chunk of toMesh) {
+        if (capacity <= 0) break;
+
+        const sampler = this.chunkSampler.bind(chunk, this.getChunkByCoords);
+        const blocks = packBlocks(chunk, sampler);
+
+        chunk.isMeshing = true;
+        this.workerPool.dispatch(
+          {
+            type: "mesh",
+            key: chunk.key,
+            cx: chunk.cx,
+            cy: chunk.cy,
+            cz: chunk.cz,
+            version: chunk.version,
+            mesherName: this.mesher.name,
+            blocks,
+          },
+          [blocks.buffer],
+        );
+        capacity--;
+      }
+      
+      for (const chunk of toGen) {
+        if (capacity <= 0) break;
+        chunk.state = ChunkState.Generating;
+        this.workerPool.dispatch({
+          type: "generate",
+          key: chunk.key,
+          cx: chunk.cx,
+          cy: chunk.cy,
+          cz: chunk.cz,
+        });
+        capacity--;
+      }
+    }
+
+    FrameStats.setGauge(FrameStats.KEY.CHUNK_GEN_MS, performance.now() - t0);
     FrameStats.setGauge(FrameStats.KEY.ACTIVE_CHUNKS, this.chunks.size);
   }
 
@@ -276,6 +324,8 @@ export class ChunkManager implements BlockSampler {
     }
     this.chunks.clear();
     this.renderableList = [];
+
+    this.workerPool.destroy();
   }
 
   // === Meshing Benchy ===
@@ -285,7 +335,8 @@ export class ChunkManager implements BlockSampler {
 
   remeshAll(): void {
     for (const chunk of this.chunks.values()) {
-      if (chunk.state === ChunkState.Ready) {
+      if (chunk.state === ChunkState.Ready || chunk.isMeshing) {
+        chunk.version++;
         chunk.dirty = true;
       }
     }
@@ -296,7 +347,7 @@ export class ChunkManager implements BlockSampler {
 
     for (const chunk of this.chunks.values()) {
       if (
-        chunk.state !== ChunkState.Empty && // Checks the state of Chunks first
+        chunk.state >= ChunkState.Generated && // Checks the state of Chunks first
         !chunk.isEmpty && // Checks if the chunk is actually not empty so it can be benched
         !Number.isNaN(this.lastPlayerCX) && // We will just check one of the last player metrics if that is Nan because this is not possible but a safeguard to the shitty code I write
         this.withinRenderDistance(
@@ -388,7 +439,7 @@ export class ChunkManager implements BlockSampler {
           const neighbor = this.chunks.get(
             chunkKey(chunk.cx + dx, ny, chunk.cz + dz),
           );
-          if (!neighbor || neighbor.state === ChunkState.Empty) {
+          if (!neighbor || neighbor.state < ChunkState.Generated) {
             return false;
           }
         }

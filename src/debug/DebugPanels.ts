@@ -13,7 +13,7 @@ import type { Mesher } from "../core/world/mesher/Mesher";
 import { NaiveMesher } from "../core/world/mesher/NaiveMesher";
 import { GreedyMesher } from "../core/world/mesher/GreedyMesher";
 import { BinaryGreedyMesher } from "../core/world/mesher/BinaryGreedyMesher";
-import type { ChunkManagerConfig } from "../core/world/ChunkManager";
+import type { ChunkManagerConfig } from "../core/world/chunk/ChunkManager";
 
 export class DebugPanels {
   private overlay: DebugOverlay;
@@ -75,7 +75,6 @@ export class DebugPanels {
 
     const config: ChunkManagerConfig = {
       renderDistance: world.chunks.renderDistance,
-      frameBudgetMs: world.chunks.frameBudgetMs,
     };
 
     const folder = this.overlay.addFolder("World", expanded);
@@ -112,20 +111,6 @@ export class DebugPanels {
       .on("change", (ev) => {
         world.chunks.setConfig({
           renderDistance: ev.value,
-          frameBudgetMs: config.frameBudgetMs,
-        });
-      });
-
-    mesherFolder
-      .addBinding(config, "frameBudgetMs", {
-        label: "Frame Budget (ms)",
-        min: 0,
-        max: 100,
-      })
-      .on("change", (ev) => {
-        world.chunks.setConfig({
-          renderDistance: config.renderDistance,
-          frameBudgetMs: ev.value,
         });
       });
 

@@ -11,7 +11,7 @@ import {
   WireframeDepthBinding,
   WireframeGroup,
 } from "../Constants";
-import type { Chunk } from "../../core/world/Chunk";
+import type { Chunk } from "../../core/world/chunk/Chunk";
 
 export class WireframePass implements RenderPass {
   readonly name = "WireframePass";

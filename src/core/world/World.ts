@@ -1,5 +1,5 @@
-import type { BlockId, Chunk } from "./Chunk";
-import { ChunkManager, type ChunkManagerConfig } from "./ChunkManager";
+import type { BlockId, Chunk } from "./chunk/Chunk";
+import { ChunkManager, type ChunkManagerConfig } from "./chunk/ChunkManager";
 import { BinaryGreedyMesher } from "./mesher/BinaryGreedyMesher";
 import type { BlockSampler, Mesher } from "./mesher/Mesher";
 

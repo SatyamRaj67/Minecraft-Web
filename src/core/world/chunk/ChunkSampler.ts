@@ -1,6 +1,6 @@
-import { CHUNK_MASK, CHUNK_SHIFT } from "../../gpu/gpuLimits";
+import { CHUNK_MASK, CHUNK_SHIFT } from "../../../gpu/gpuLimits";
 import { Block, ChunkState, type BlockId, type Chunk } from "./Chunk";
-import type { BlockSampler } from "./mesher/Mesher";
+import type { BlockSampler } from "../mesher/Mesher";
 
 const CHUNK_SHIFT_2 = CHUNK_SHIFT * 2; // 10 for 32x32x32
 
@@ -40,7 +40,7 @@ export class ChunkSampler implements BlockSampler {
             chunk.cz + dz,
           );
           this.neighbors[slot] =
-            neighbor && neighbor.state !== ChunkState.Empty
+            neighbor && neighbor.state >= ChunkState.Generated
               ? neighbor.getRawBlocks()
               : null;
         }
