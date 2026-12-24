@@ -1,13 +1,13 @@
 import type { BlockId, Chunk } from "./Chunk";
-import { ChunkManager } from "./ChunkManager";
+import { ChunkManager, type ChunkManagerConfig } from "./ChunkManager";
 import { BinaryGreedyMesher } from "./mesher/BinaryGreedyMesher";
 import type { BlockSampler, Mesher } from "./mesher/Mesher";
 
 export class World implements BlockSampler {
   readonly chunks: ChunkManager;
 
-  constructor(device: GPUDevice, mesher: Mesher = new BinaryGreedyMesher()) {
-    this.chunks = new ChunkManager(device, mesher);
+  constructor(device: GPUDevice, mesher: Mesher = new BinaryGreedyMesher(), config? : ChunkManagerConfig) {
+    this.chunks = new ChunkManager(device, mesher, config);
   }
 
   update(playerPos: readonly [number, number, number]): void {

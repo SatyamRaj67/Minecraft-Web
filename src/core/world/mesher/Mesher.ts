@@ -11,7 +11,25 @@ export interface MeshData {
   wireframeIndices: Uint32Array;
 }
 
+/**
+ * Decoupling the chunk so we can work on web Workers.
+ */
+
+export interface MeshableChunk {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+
+  readonly minX: number;
+  readonly minY: number;
+  readonly minZ: number;
+
+  readonly isEmpty: boolean;
+
+  getRawBlocks(): Readonly<Uint8Array>;
+}
+
 export interface Mesher {
   readonly name: string;
-  mesh(chunk: Chunk, sampler: BlockSampler): MeshData;
+  mesh(chunk: MeshableChunk, sampler: BlockSampler): MeshData;
 }

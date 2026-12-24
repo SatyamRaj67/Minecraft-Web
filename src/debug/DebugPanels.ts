@@ -13,6 +13,7 @@ import type { Mesher } from "../core/world/mesher/Mesher";
 import { NaiveMesher } from "../core/world/mesher/NaiveMesher";
 import { GreedyMesher } from "../core/world/mesher/GreedyMesher";
 import { BinaryGreedyMesher } from "../core/world/mesher/BinaryGreedyMesher";
+import type { ChunkManagerConfig } from "../core/world/ChunkManager";
 
 export class DebugPanels {
   private overlay: DebugOverlay;
@@ -72,6 +73,11 @@ export class DebugPanels {
       binaryResult: "-",
     };
 
+    const config: ChunkManagerConfig = {
+      renderDistance: world.chunks.renderDistance,
+      frameBudgetMs: world.chunks.frameBudgetMs,
+    };
+
     const folder = this.overlay.addFolder("World", expanded);
 
     const mesherAndBenchTabs = folder.addTab({
@@ -88,13 +94,39 @@ export class DebugPanels {
           "Classic Greedy": greedy.name,
           "Binary Greedy": binary.name,
         },
-        value: world.chunks.getMesherName(),
       })
       .on("change", (ev) => {
         const selected = meshers[ev.value];
         if (selected) {
           world.chunks.setMesher(selected);
         }
+      });
+
+    mesherFolder
+      .addBinding(config, "renderDistance", {
+        label: "Render Distance",
+        min: 1,
+        max: 16,
+        step: 1,
+      })
+      .on("change", (ev) => {
+        world.chunks.setConfig({
+          renderDistance: ev.value,
+          frameBudgetMs: config.frameBudgetMs,
+        });
+      });
+
+    mesherFolder
+      .addBinding(config, "frameBudgetMs", {
+        label: "Frame Budget (ms)",
+        min: 0,
+        max: 100,
+      })
+      .on("change", (ev) => {
+        world.chunks.setConfig({
+          renderDistance: config.renderDistance,
+          frameBudgetMs: ev.value,
+        });
       });
 
     mesherFolder.addBinding(state, "avgChunkMs", {

@@ -10,6 +10,7 @@ import {
 } from "../../gpu/gpuLimits";
 import { globalBus } from "../events/EventBus";
 import { Block, Chunk, ChunkState, type BlockId } from "./Chunk";
+import { ChunkSampler } from "./ChunkSampler";
 import type { BlockSampler, Mesher } from "./mesher/Mesher";
 import { TerrainGenerator } from "./TerrainGenerator";
 
@@ -20,6 +21,11 @@ export interface MesherBenchResult {
   avgMs: number;
   triangles: number;
   vramBytes: number;
+}
+
+export interface ChunkManagerConfig {
+  renderDistance?: number | undefined;
+  frameBudgetMs?: number | undefined;
 }
 
 export function chunkKey(cx: number, cy: number, cz: number): string {
@@ -35,6 +41,16 @@ export class ChunkManager implements BlockSampler {
   private renderableList: Chunk[] = [];
   private renderableDirty = true;
 
+  private readonly chunkSampler = new ChunkSampler();
+  private readonly getChunkByCoords = (
+    cx: number,
+    cy: number,
+    cz: number,
+  ): Chunk | undefined => {
+    if (cy < this.minChunkY) return undefined;
+    return this.chunks.get(chunkKey(cx, cy, cz));
+  };
+
   renderDistance: number;
   readonly minChunkY: number;
   frameBudgetMs: number;
@@ -46,13 +62,13 @@ export class ChunkManager implements BlockSampler {
   private lastMeshMs = 0;
   private avgMeshMs = 0;
 
-  constructor(device: GPUDevice, mesher: Mesher) {
+  constructor(device: GPUDevice, mesher: Mesher, config?: ChunkManagerConfig) {
     this.device = device;
     this.mesher = mesher;
-    this.renderDistance = 3;
+    this.renderDistance = config?.renderDistance ?? 3;
     this.minChunkY = 0;
 
-    this.frameBudgetMs = 3.5;
+    this.frameBudgetMs = config?.frameBudgetMs ?? 3.5;
 
     this.generator = new TerrainGenerator();
   }
@@ -70,6 +86,22 @@ export class ChunkManager implements BlockSampler {
       if (chunk.state === ChunkState.Ready) {
         chunk.dirty = true;
       }
+    }
+  }
+
+  // === Configuration Functions ===
+  setConfig(config: ChunkManagerConfig): void {
+    if (config.renderDistance !== undefined) {
+      this.renderDistance = config.renderDistance;
+    }
+    if (config.frameBudgetMs !== undefined) {
+      this.frameBudgetMs = config.frameBudgetMs;
+    }
+
+    // Stop Updating each time
+    const previousRenderDistance = this.renderDistance;
+    if (this.renderDistance !== previousRenderDistance) {
+      this.syncChunks(this.lastPlayerCX, this.lastPlayerCY, this.lastPlayerCZ);
     }
   }
 
@@ -194,7 +226,8 @@ export class ChunkManager implements BlockSampler {
       if (performance.now() >= deadlineTime) break;
 
       const meshStart = performance.now();
-      const mesh = this.mesher.mesh(chunk, this);
+      const sampler = this.chunkSampler.bind(chunk, this.getChunkByCoords);
+      const mesh = this.mesher.mesh(chunk, sampler);
 
       this.lastMeshMs = performance.now() - meshStart;
       this.avgMeshMs =
@@ -282,7 +315,8 @@ export class ChunkManager implements BlockSampler {
 
     const t0 = performance.now();
     for (const chunk of targets) {
-      const data = mesher.mesh(chunk, this);
+      const sampler = this.chunkSampler.bind(chunk, this.getChunkByCoords);
+      const data = mesher.mesh(chunk, sampler);
       triangles += data.indices.length / 3;
       vramBytes +=
         data.vertices.byteLength +
