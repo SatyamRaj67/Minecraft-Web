@@ -1,3 +1,5 @@
+const EMA_ALPHA = 0.15;
+
 import { FrameStats } from "../../debug/stats/FrameStats";
 import {
   CHUNK_MASK,
@@ -10,6 +12,15 @@ import { globalBus } from "../events/EventBus";
 import { Block, Chunk, ChunkState, type BlockId } from "./Chunk";
 import type { BlockSampler, Mesher } from "./mesher/Mesher";
 import { TerrainGenerator } from "./TerrainGenerator";
+
+export interface MesherBenchResult {
+  name: string;
+  chunks: number;
+  totalMs: number;
+  avgMs: number;
+  triangles: number;
+  vramBytes: number;
+}
 
 export function chunkKey(cx: number, cy: number, cz: number): string {
   return `${cx},${cy},${cz}`;
@@ -31,6 +42,9 @@ export class ChunkManager implements BlockSampler {
   private lastPlayerCX = Number.NaN;
   private lastPlayerCY = Number.NaN;
   private lastPlayerCZ = Number.NaN;
+
+  private lastMeshMs = 0;
+  private avgMeshMs = 0;
 
   constructor(device: GPUDevice, mesher: Mesher) {
     this.device = device;
@@ -179,7 +193,15 @@ export class ChunkManager implements BlockSampler {
     for (const chunk of toMesh) {
       if (performance.now() >= deadlineTime) break;
 
+      const meshStart = performance.now();
       const mesh = this.mesher.mesh(chunk, this);
+
+      this.lastMeshMs = performance.now() - meshStart;
+      this.avgMeshMs =
+        this.avgMeshMs === 0
+          ? this.lastMeshMs
+          : this.avgMeshMs * (1 - EMA_ALPHA) + this.lastMeshMs * EMA_ALPHA;
+
       chunk.uploadMesh(this.device, mesh);
       chunk.state = ChunkState.Ready;
       chunk.dirty = false;
@@ -221,6 +243,62 @@ export class ChunkManager implements BlockSampler {
     }
     this.chunks.clear();
     this.renderableList = [];
+  }
+
+  // === Meshing Benchy ===
+  getMeshTiming(): { lastMs: number; avgMs: number } {
+    return { lastMs: this.lastMeshMs, avgMs: this.avgMeshMs };
+  }
+
+  remeshAll(): void {
+    for (const chunk of this.chunks.values()) {
+      if (chunk.state === ChunkState.Ready) {
+        chunk.dirty = true;
+      }
+    }
+  }
+
+  benchMesher(mesher: Mesher): MesherBenchResult {
+    const targets: Chunk[] = [];
+
+    for (const chunk of this.chunks.values()) {
+      if (
+        chunk.state !== ChunkState.Empty && // Checks the state of Chunks first
+        !chunk.isEmpty && // Checks if the chunk is actually not empty so it can be benched
+        !Number.isNaN(this.lastPlayerCX) && // We will just check one of the last player metrics if that is Nan because this is not possible but a safeguard to the shitty code I write
+        this.withinRenderDistance(
+          chunk,
+          this.lastPlayerCX,
+          this.lastPlayerCY,
+          this.lastPlayerCZ,
+        ) // Just check that the chunks we are trying to load, doesn't try to be outside the rendered area else, there is no use of it.
+      ) {
+        targets.push(chunk);
+      }
+    }
+
+    let triangles = 0;
+    let vramBytes = 0;
+
+    const t0 = performance.now();
+    for (const chunk of targets) {
+      const data = mesher.mesh(chunk, this);
+      triangles += data.indices.length / 3;
+      vramBytes +=
+        data.vertices.byteLength +
+        data.indices.byteLength +
+        data.wireframeIndices.byteLength;
+    }
+    const totalMs = performance.now() - t0;
+
+    return {
+      name: mesher.name,
+      chunks: targets.length,
+      totalMs,
+      avgMs: targets.length > 0 ? totalMs / targets.length : 0,
+      triangles,
+      vramBytes,
+    };
   }
 
   // === Private Helpers ===

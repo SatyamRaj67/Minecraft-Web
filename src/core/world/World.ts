@@ -1,12 +1,12 @@
 import type { BlockId, Chunk } from "./Chunk";
 import { ChunkManager } from "./ChunkManager";
-import type { BlockSampler } from "./mesher/Mesher";
-import { NaiveMesher } from "./mesher/NaiveMesher";
+import { BinaryGreedyMesher } from "./mesher/BinaryGreedyMesher";
+import type { BlockSampler, Mesher } from "./mesher/Mesher";
 
 export class World implements BlockSampler {
   readonly chunks: ChunkManager;
 
-  constructor(device: GPUDevice, mesher = new NaiveMesher()) {
+  constructor(device: GPUDevice, mesher: Mesher = new BinaryGreedyMesher()) {
     this.chunks = new ChunkManager(device, mesher);
   }
 
@@ -23,7 +23,7 @@ export class World implements BlockSampler {
   }
 
   setBlock(wx: number, wy: number, wz: number, blockId: BlockId): boolean {
-    return this.chunks.setBlock(wx, wy, wz, blockId)
+    return this.chunks.setBlock(wx, wy, wz, blockId);
   }
 
   getRenderableChunks(): readonly Chunk[] {

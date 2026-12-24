@@ -349,6 +349,8 @@ export class Renderer {
           resource: this.device.createSampler({
             magFilter: "nearest",
             minFilter: "nearest",
+            addressModeU: "repeat",
+            addressModeV: "repeat",
           }),
         },
         {
