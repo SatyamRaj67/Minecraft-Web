@@ -108,14 +108,6 @@ export const FACE_SPECS: readonly FaceSpec[] = [
   },
 ];
 
-// (du, dv) neighbor offsets for the 4 corners of a face cell
-const CORNER_OFFSETS: readonly [number, number][] = [
-  [-1, -1], // corner 0: (u,     v)
-  [1, -1], // corner 1: (u + 1, v)
-  [1, 1], // corner 2: (u + 1, v + 1)
-  [-1, 1], // corner 3: (u,     v + 1)
-];
-
 // === Packing & AO Helpers ===
 
 export function emptyMeshData(): MeshData {
@@ -129,14 +121,13 @@ export function emptyMeshData(): MeshData {
 export function packVertex(face: FaceId, ao = 3): number {
   return (face & 0x7) | ((ao & 0x3) << 3);
 }
-
-export function vertexAO(
-  side1: boolean,
-  side2: boolean,
-  corner: boolean,
+export function packAO(
+  ao0: number,
+  ao1: number,
+  ao2: number,
+  ao3: number,
 ): number {
-  if (side1 && side2) return 0;
-  return 3 - (Number(side1) + Number(side2) + Number(corner));
+  return ao0 | (ao1 << 2) | (ao2 << 4) | (ao3 << 6);
 }
 
 /**
@@ -152,21 +143,45 @@ export function computePackedAO(
 ): number {
   const [ux, uy, uz] = spec.uVec;
   const [vx, vy, vz] = spec.vVec;
-  let packed = 0;
 
-  for (let c = 0; c < 4; c++) {
-    const [du, dv] = CORNER_OFFSETS[c]!;
-    const s1 = sampler.hasBlock(bx + du * ux, by + du * uy, bz + du * uz);
-    const s2 = sampler.hasBlock(bx + dv * vx, by + dv * vy, bz + dv * vz);
-    const cr = sampler.hasBlock(
-      bx + du * ux + dv * vx,
-      by + du * uy + dv * vy,
-      bz + du * uz + dv * vz,
-    );
-    packed |= vertexAO(s1, s2, cr) << (c * 2);
-  }
+  const uNeg = sampler.hasBlock(bx - ux, by - uy, bz - uz);
+  const uPos = sampler.hasBlock(bx + ux, by + uy, bz + uz);
+  const vNeg = sampler.hasBlock(bx - vx, by - vy, bz - vz);
+  const vPos = sampler.hasBlock(bx + vx, by + vy, bz + vz);
 
-  return packed;
+  const ao0 =
+    uNeg && vNeg
+      ? 0
+      : 3 -
+        (Number(uNeg) +
+          Number(vNeg) +
+          Number(sampler.hasBlock(bx - ux - vx, by - uy - vy, bz - uz - vz)));
+
+  const ao1 =
+    uPos && vNeg
+      ? 0
+      : 3 -
+        (Number(uPos) +
+          Number(vNeg) +
+          Number(sampler.hasBlock(bx + ux - vx, by + uy - vy, bz + uz - vz)));
+
+  const ao2 =
+    uPos && vPos
+      ? 0
+      : 3 -
+        (Number(uPos) +
+          Number(vPos) +
+          Number(sampler.hasBlock(bx + ux + vx, by + uy + vy, bz + uz + vz)));
+
+  const ao3 =
+    uNeg && vPos
+      ? 0
+      : 3 -
+        (Number(uNeg) +
+          Number(vPos) +
+          Number(sampler.hasBlock(bx - ux + vx, by - uy + vy, bz - uz + vz)));
+
+  return packAO(ao0, ao1, ao2, ao3);
 }
 
 /** True when AO is invariant along +u (ao0 === ao1 && ao3 === ao2). */
