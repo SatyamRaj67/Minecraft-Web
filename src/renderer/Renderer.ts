@@ -33,6 +33,7 @@ import { globalBus, type Unsubscribe } from "../core/events/EventBus";
 import { getSunDir, renderSettings } from "./RenderSettings";
 import type { World } from "../core/world/World";
 import { Frustum } from "./Frustum";
+import { TEXTURE_LAYERS } from "../core/world/BlockRegistry";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -115,9 +116,7 @@ export class Renderer {
       "Object Uniform Buffer",
     );
 
-    this.texture = await this.textures.createTexture(
-      `${import.meta.env.BASE_URL}assets/deepslate.png`,
-    );
+    this.texture = await this.textures.createTextureArray(TEXTURE_LAYERS);
 
     // === Geometry Pass Bind Groups ===
     this.buildBindGroupLayouts();
@@ -353,7 +352,7 @@ export class Renderer {
         },
         {
           binding: GeometryMaterialBinding.ALBEDO,
-          resource: this.texture.createView(),
+          resource: this.texture.createView({ dimension: "2d-array" }),
         },
       ],
     });
@@ -490,7 +489,12 @@ export class Renderer {
     total += this.world.chunks.estimateVRAMUsage();
     if (this.frameUniformBuffer) total += this.frameUniformBuffer.byteSize;
     if (this.objectUniformBuffer) total += this.objectUniformBuffer.byteSize;
-    if (this.texture) total += this.texture.width * this.texture.height * 4;
+    if (this.texture)
+      total +=
+        this.texture.width *
+        this.texture.height *
+        this.texture.depthOrArrayLayers *
+        4;
     return total;
   }
 }

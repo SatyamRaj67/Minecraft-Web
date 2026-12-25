@@ -1,5 +1,6 @@
 import { CHUNK_SHIFT, CHUNK_SIZE } from "../../../gpu/gpuLimits";
-import { Block, type Chunk } from "../chunk/Chunk";
+import { getBlockFaceTexture } from "../BlockRegistry";
+import { Block, type BlockId, type Chunk } from "../chunk/Chunk";
 import {
   canMergeU,
   canMergeV,
@@ -75,6 +76,9 @@ export class GreedyMesher implements Mesher {
 
             const packedAO = key >> 8;
 
+            const blockId = (key & 0xff) as BlockId;
+            const texId = getBlockFaceTexture(blockId, spec.face);
+
             // Stretching in the width first +u
             let w = 1;
             if (canMergeU(packedAO)) {
@@ -103,6 +107,7 @@ export class GreedyMesher implements Mesher {
               w,
               h,
               packedAO,
+              texId,
             );
 
             // Clear the triangles you already checked for, so they don't come back

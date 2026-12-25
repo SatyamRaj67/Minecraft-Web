@@ -1,3 +1,5 @@
+import type { TextureSource } from "../core/world/BlockRegistry";
+
 /**
  * Textures.ts
  *
@@ -23,12 +25,13 @@ export class Textures {
    */
   async createTexture(
     url: string,
-    format?: GPUTextureFormat,
+    format: GPUTextureFormat = "rgba8unorm",
+    tileSize: number = 16,
   ): Promise<GPUTexture> {
-    const source = await this.loadImageBitmap(url);
+    const source = await this.loadImageBitmap(url, tileSize);
     const texture = this.device.createTexture({
       label: `Texture_${url}`,
-      format: format ?? "rgba8unorm",
+      format: format,
       size: {
         width: source.width,
         height: source.height,
@@ -39,7 +42,7 @@ export class Textures {
         GPUTextureUsage.RENDER_ATTACHMENT,
     });
     this.device.queue.copyExternalImageToTexture(
-      { source, flipY: true },
+      { source },
       { texture },
       { width: source.width, height: source.height },
     );
@@ -47,13 +50,69 @@ export class Textures {
     return texture;
   }
 
+  /**
+   * Creates a GPU texture array from an array of texture sources.
+   * @param sources An array of TextureSource objects.
+   * @param format The format of the texture. If not provided, it defaults to "rgba8unorm".
+   * @param tileSize The size of each tile in the texture array. If not provided, it defaults to 16.
+   * @returns A Promise resolving to the created GPUTexture.
+   */
+  async createTextureArray(
+    sources: readonly TextureSource[],
+    format: GPUTextureFormat = "rgba8unorm",
+    tileSize: number = 16,
+  ): Promise<GPUTexture> {
+    if (sources.length === 0) {
+      throw new Error("createTextureArray: sources array is empty.");
+    }
+
+    const texture = this.device.createTexture({
+      label: `Block Texture Array`,
+      format: format,
+      size: {
+        width: tileSize,
+        height: tileSize,
+        depthOrArrayLayers: sources.length,
+      },
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+
+    await Promise.all(
+      sources.map(async (src, layer) => {
+        const bitmap = await this.loadImageBitmap(src.url, tileSize);
+        this.device.queue.copyExternalImageToTexture(
+          { source: bitmap },
+          { texture, origin: { x: 0, y: 0, z: layer } },
+          { width: tileSize, height: tileSize },
+        );
+        bitmap.close();
+      }),
+    );
+
+    return texture;
+  }
+
   //   === Private Methods ===
-  private async loadImageBitmap(url: string): Promise<ImageBitmap> {
+  private async loadImageBitmap(
+    url: string,
+    tileSize?: number,
+  ): Promise<ImageBitmap> {
     const response = await fetch(url);
     if (!response.ok) {
       throw new Error(`Failed to load texture "${url}": ${response.status}`);
     }
     const blob = await response.blob();
+    if (tileSize !== undefined) {
+      return await createImageBitmap(blob, {
+        resizeWidth: tileSize,
+        resizeHeight: tileSize,
+        resizeQuality: "pixelated",
+      });
+    }
+
     return await createImageBitmap(blob);
   }
 }

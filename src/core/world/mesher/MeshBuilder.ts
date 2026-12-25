@@ -118,9 +118,10 @@ export function emptyMeshData(): MeshData {
   };
 }
 
-export function packVertex(face: FaceId, ao = 3): number {
-  return (face & 0x7) | ((ao & 0x3) << 3);
+export function packVertex(face: FaceId, ao = 3, textureId = 0): number {
+  return (face & 0x7) | ((ao & 0x3) << 3) | ((textureId & 0xfff) << 5);
 }
+
 export function packAO(
   ao0: number,
   ao1: number,
@@ -219,6 +220,7 @@ export class MeshBuilder {
     w: number,
     h: number,
     packedAO: number,
+    textureId: number,
   ): void {
     const firstVertex = this.vertices.length / FLOATS_PER_VERTEX;
     const { face, dAxis, uAxis, vAxis, flipWinding } = spec;
@@ -228,20 +230,103 @@ export class MeshBuilder {
     const ao2 = (packedAO >>> 4) & 0x3;
     const ao3 = (packedAO >>> 6) & 0x3;
 
+    const vTexTop = vAxis === 1 ? 0 : h;
+    const vTexBottom = vAxis === 1 ? h : 0;
+
     this.pos[dAxis] = planeWorldD;
 
     if (flipWinding) {
       // Corner order: c0 -> c3 -> c2 -> c1
-      this.pushVertex(uAxis, vAxis, u0, v0, 0, 0, face, ao0);
-      this.pushVertex(uAxis, vAxis, u0, v0 + h, 0, h, face, ao3);
-      this.pushVertex(uAxis, vAxis, u0 + w, v0 + h, w, h, face, ao2);
-      this.pushVertex(uAxis, vAxis, u0 + w, v0, w, 0, face, ao1);
+      this.pushVertex(
+        uAxis,
+        vAxis,
+        u0,
+        v0,
+        0,
+        vTexBottom,
+        face,
+        ao0,
+        textureId,
+      );
+      this.pushVertex(
+        uAxis,
+        vAxis,
+        u0,
+        v0 + h,
+        0,
+        vTexTop,
+        face,
+        ao3,
+        textureId,
+      );
+      this.pushVertex(
+        uAxis,
+        vAxis,
+        u0 + w,
+        v0 + h,
+        w,
+        vTexTop,
+        face,
+        ao2,
+        textureId,
+      );
+      this.pushVertex(
+        uAxis,
+        vAxis,
+        u0 + w,
+        v0,
+        w,
+        vTexBottom,
+        face,
+        ao1,
+        textureId,
+      );
     } else {
       // Corner order: c0 -> c1 -> c2 -> c3
-      this.pushVertex(uAxis, vAxis, u0, v0, 0, 0, face, ao0);
-      this.pushVertex(uAxis, vAxis, u0 + w, v0, w, 0, face, ao1);
-      this.pushVertex(uAxis, vAxis, u0 + w, v0 + h, w, h, face, ao2);
-      this.pushVertex(uAxis, vAxis, u0, v0 + h, 0, h, face, ao3);
+      this.pushVertex(
+        uAxis,
+        vAxis,
+        u0,
+        v0,
+        0,
+        vTexBottom,
+        face,
+        ao0,
+        textureId,
+      );
+      this.pushVertex(
+        uAxis,
+        vAxis,
+        u0 + w,
+        v0,
+        w,
+        vTexBottom,
+        face,
+        ao1,
+        textureId,
+      );
+      this.pushVertex(
+        uAxis,
+        vAxis,
+        u0 + w,
+        v0 + h,
+        w,
+        vTexTop,
+        face,
+        ao2,
+        textureId,
+      );
+      this.pushVertex(
+        uAxis,
+        vAxis,
+        u0,
+        v0 + h,
+        0,
+        vTexTop,
+        face,
+        ao3,
+        textureId,
+      );
     }
 
     // Flip quad diagonal when anisotropy favors (1 -> 3)
@@ -325,6 +410,7 @@ export class MeshBuilder {
     vTex: number,
     face: FaceId,
     ao: number,
+    textureId: number,
   ): void {
     this.pos[uAxis] = uPos;
     this.pos[vAxis] = vPos;
@@ -334,7 +420,7 @@ export class MeshBuilder {
       this.pos[2],
       uTex,
       vTex,
-      packVertex(face, ao),
+      packVertex(face, ao, textureId),
     );
   }
 }

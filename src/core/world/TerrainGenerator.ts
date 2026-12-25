@@ -11,7 +11,7 @@ import {
   CHUNK_SIZE_Z,
   CHUNK_VOLUME,
 } from "../../gpu/gpuLimits";
-import { Block } from "./chunk/Chunk";
+import { Block, type BlockId } from "./chunk/Chunk";
 
 export interface ChunkData {
   blocks: Uint8Array | null;
@@ -47,7 +47,7 @@ function mulberry32(seed: number): () => number {
 /**
  * Reference: Gemini AI
  * LMAO, What the hell is this?
- * 
+ *
  */
 export class TerrainGenerator {
   private readonly heightNoise: NoiseFunction2D;
@@ -58,6 +58,8 @@ export class TerrainGenerator {
 
   private readonly heights = new Float32Array(CHUNK_SIZE_X * CHUNK_SIZE_Z);
   private readonly caveGrid = new Float32Array(GRID * GRID * GRID);
+
+  private readonly snowLines = new Int16Array(CHUNK_SIZE_X * CHUNK_SIZE_Z);
 
   constructor(seed: number = 69420) {
     this.heightNoise = createNoise2D(mulberry32(seed));
@@ -78,8 +80,13 @@ export class TerrainGenerator {
       const wz = baseZ + z;
       const row = z << 5;
       for (let x = 0; x < CHUNK_SIZE_X; x++) {
+        const wx = baseX + x;
         const h = this.sampleHeight(baseX + x, wz);
         this.heights[row | x] = h;
+
+        this.snowLines[row | x] =
+          74 + Math.floor(this.ridgeNoise(wx * 0.02, wz * 0.02) * 7);
+
         if (h > maxHeight) maxHeight = h;
       }
     }
@@ -152,8 +159,13 @@ export class TerrainGenerator {
                 const rowShift = yShift | (z << 5);
                 for (let dx = 0; dx < STEP; dx++) {
                   const x = x0 + dx;
-                  if (wy <= this.heights[hRow | x]!) {
-                    blocks[rowShift | x] = Block.Deepslate;
+                  const surfaceY = this.heights[hRow | x]!;
+                  if (wy <= surfaceY) {
+                    blocks[rowShift | x] = this.pickBlock(
+                      wy,
+                      surfaceY,
+                      this.snowLines[hRow | x]!,
+                    );
                     solidCount++;
                   }
                 }
@@ -185,7 +197,8 @@ export class TerrainGenerator {
 
               for (let dx = 0; dx < STEP; dx++) {
                 const x = x0 + dx;
-                if (wy > this.heights[hRow | x]!) continue;
+                const surfaceY = this.heights[hRow | x]!;
+                if (wy > surfaceY) continue;
 
                 // Keep solid bedrock floor at y = 0..1
                 if (wy > 1) {
@@ -193,7 +206,11 @@ export class TerrainGenerator {
                   if (density > 0) continue;
                 }
 
-                blocks[rowShift | x] = Block.Deepslate;
+                blocks[rowShift | x] = this.pickBlock(
+                  wy,
+                  surfaceY,
+                  this.snowLines[hRow | x]!,
+                );
                 solidCount++;
               }
             }
@@ -246,5 +263,16 @@ export class TerrainGenerator {
     const tunnel = (0.042 - (ta * ta + tb * tb)) * 4.0;
 
     return Math.max(cavern, tunnel);
+  }
+
+  private pickBlock(wy: number, surfaceY: number, snowLine: number): BlockId {
+    const depth = surfaceY - wy;
+    if (depth === 0) {
+      return wy >= snowLine ? Block.Snow : Block.Grass;
+    }
+    if (depth <= 3) {
+      return wy >= snowLine + 4 ? Block.Stone : Block.Dirt;
+    }
+    return wy <= 14 ? Block.Deepslate : Block.Stone;
   }
 }

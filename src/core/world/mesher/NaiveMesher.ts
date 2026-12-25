@@ -3,7 +3,8 @@ import {
   CHUNK_SIZE_Y,
   CHUNK_SIZE_Z,
 } from "../../../gpu/gpuLimits";
-import { Block, type Chunk } from "../chunk/Chunk";
+import { getBlockFaceTexture } from "../BlockRegistry";
+import { Block, type BlockId, type Chunk } from "../chunk/Chunk";
 import {
   computePackedAO,
   emptyMeshData,
@@ -32,6 +33,7 @@ export class NaiveMesher implements Mesher {
       for (let z = 0; z < CHUNK_SIZE_Z; z++) {
         world[2] = baseZ + z;
         for (let x = 0; x < CHUNK_SIZE_X; x++, idx++) {
+          const blockId = raw[idx]! as BlockId;
           if (raw[idx] === Block.Air) continue; // Skip air blocks
           world[0] = baseX + x;
 
@@ -43,6 +45,8 @@ export class NaiveMesher implements Mesher {
             if (sampler.hasBlock(bx, by, bz)) continue;
 
             const packedAO = computePackedAO(sampler, bx, by, bz, spec);
+            const texId = getBlockFaceTexture(blockId, spec.face);
+
             builder.addQuad(
               spec,
               world[spec.dAxis] + spec.planeShift,
@@ -51,6 +55,7 @@ export class NaiveMesher implements Mesher {
               1,
               1,
               packedAO,
+              texId,
             );
           }
         }

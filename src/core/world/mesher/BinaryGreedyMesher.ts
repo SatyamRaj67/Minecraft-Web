@@ -5,7 +5,7 @@
  */
 
 import { CHUNK_SHIFT, CHUNK_SIZE } from "../../../gpu/gpuLimits";
-import { Block, type Chunk } from "../chunk/Chunk";
+import { Block, type BlockId, type Chunk } from "../chunk/Chunk";
 import type { BlockSampler, MeshData, Mesher } from "./Mesher";
 import {
   canMergeU,
@@ -16,6 +16,7 @@ import {
   type FaceSpec,
   MeshBuilder,
 } from "./MeshBuilder";
+import { getBlockFaceTexture } from "../BlockRegistry";
 
 /** Count Trailing Zeros for any non-zero 32-bit integer (hardware single-instruction path). */
 function ctz(x: number): number {
@@ -287,6 +288,9 @@ export class BinaryGreedyMesher implements Mesher {
     const allowU = canMergeU(packedAO);
     const allowV = canMergeV(packedAO);
 
+    const blockId = (key & 0xff) as BlockId;
+    const texId = getBlockFaceTexture(blockId, spec.face);
+
     for (let v = 0; v < CHUNK_SIZE; v++) {
       let row = rows[offset + v]!;
       while (row !== 0) {
@@ -323,6 +327,7 @@ export class BinaryGreedyMesher implements Mesher {
           w,
           h,
           packedAO,
+          texId,
         );
       }
       rows[offset + v] = 0;

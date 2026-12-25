@@ -13,7 +13,7 @@ var<uniform> uFrame: FrameUniforms;
 @group(1) @binding(0)
 var uSample: sampler;
 @group(1) @binding(1)
-var uTexture: texture_2d<f32>;
+var uTexture: texture_2d_array<f32>;
 
 @group(2) @binding(0)
 var<uniform> uObject: ObjectUniforms;
@@ -29,6 +29,8 @@ struct VertOut {
     @location(0) uv: vec2<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) ao: f32,
+    @interpolate(flat)
+    @location(3) texId: u32, // Texture ID for texture array
 }
 
 // This should match the same from the mesher.
@@ -60,6 +62,10 @@ fn vs_main(input: VertIn) -> VertOut {
     let ao = (input.packed >> 3u) & 0x3u;
     output.ao = f32(ao) / 3.0; // Normalize AO to [0, 1] range
 
+    // === Texture ID ===
+    let texId = (input.packed >> 5u) & 0xfffu;
+    output.texId = texId;
+
     return output;
 }
 
@@ -68,6 +74,8 @@ struct FragIn {
     @location(0) uv: vec2<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) ao: f32,
+    @interpolate(flat)
+    @location(3) texId: u32,
 }
 
 struct FragOut {
@@ -79,7 +87,7 @@ struct FragOut {
 fn fs_main(input: FragIn) -> FragOut {
     var output: FragOut;
 
-    let texColor = textureSample(uTexture, uSample, input.uv);
+    let texColor = textureSample(uTexture, uSample, input.uv, input.texId);
 
     // Another Optimization step, storing a single AO into the alpha channel.
     output.albedo = vec4f(texColor.rgb, input.ao);

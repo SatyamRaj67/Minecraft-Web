@@ -11,6 +11,10 @@ export type BlockId = (typeof Block)[keyof typeof Block];
 export const Block = {
   Air: 0,
   Deepslate: 1,
+  Stone: 2,
+  Dirt: 3,
+  Grass: 4,
+  Snow: 5,
 } as const;
 
 export const ChunkState = {
