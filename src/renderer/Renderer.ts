@@ -34,6 +34,7 @@ import { getSunDir, renderSettings } from "./RenderSettings";
 import type { World } from "../core/world/World";
 import { Frustum } from "./Frustum";
 import { TEXTURE_LAYERS } from "../core/world/BlockRegistry";
+import { SelectionPass } from "./passes/SelectionPass";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -44,6 +45,7 @@ export class Renderer {
   private shadowPass: ShadowPass;
   private wireframePass: WireframePass;
   private lightingPass: LightingPass;
+  private selectionPass: SelectionPass;
   private debugPass: DebugPass;
 
   private frameUniformBuffer!: GpuBuffer;
@@ -80,6 +82,7 @@ export class Renderer {
     this.shadowPass = new ShadowPass();
     this.wireframePass = new WireframePass();
     this.lightingPass = new LightingPass();
+    this.selectionPass = new SelectionPass();
     this.debugPass = new DebugPass();
 
     // === Timestamp ===
@@ -102,6 +105,7 @@ export class Renderer {
     this.wireframePass.onInit(this.device, GPU_COLOR_FORMAT, this.timestamp);
     this.wireframePass.onResize(width, height);
     this.lightingPass.onInit(this.device, GPU_COLOR_FORMAT, this.timestamp);
+    this.selectionPass.onInit(this.device, GPU_COLOR_FORMAT, this.timestamp);
     this.debugPass.onInit(this.device, this.format, this.timestamp);
 
     // === Global Buffers ===
@@ -188,6 +192,10 @@ export class Renderer {
       format: GPU_COLOR_FORMAT,
     });
     this.graph.declareResource({
+      handle: RenderResource.GBUFFER_SELECTION,
+      format: GPU_COLOR_FORMAT,
+    });
+    this.graph.declareResource({
       handle: RenderResource.SHADOW_MAP,
       format: GPU_SHADOW_FORMAT,
       width: SHADOW_MAP_SIZE,
@@ -240,6 +248,13 @@ export class Renderer {
     });
 
     this.graph.addPass({
+      name: "SelectionPass",
+      pass: this.selectionPass,
+      reads: [RenderResource.GBUFFER_DEPTH],
+      writes: [RenderResource.GBUFFER_SELECTION],
+    });
+
+    this.graph.addPass({
       name: "DebugPass",
       pass: this.debugPass,
       reads: [
@@ -248,6 +263,7 @@ export class Renderer {
         RenderResource.GBUFFER_NORMAL,
         RenderResource.GBUFFER_DEPTH,
         RenderResource.GBUFFER_WIREFRAME,
+        RenderResource.GBUFFER_SELECTION,
         RenderResource.SHADOW_MAP,
       ],
       writes: outputs.map((o) => o.handle),
@@ -298,6 +314,7 @@ export class Renderer {
     this.shadowPass.onDestroy();
     this.wireframePass.onDestroy();
     this.lightingPass.onDestroy();
+    this.selectionPass.onDestroy();
     this.debugPass.onDestroy();
 
     this.frameUniformBuffer.destroy();
@@ -307,6 +324,10 @@ export class Renderer {
     this.unsubs.length = 0;
 
     Logger.info("Renderer: destroyed");
+  }
+
+  setSelectedBlock(block: readonly [number, number, number] | null): void {
+    this.selectionPass.setTarget(block);
   }
 
   // === Private Helper ===
@@ -387,6 +408,20 @@ export class Renderer {
       ],
     });
 
+    const selectionPipeline = this.selectionPass.getPipeline();
+    const selectionFrameBindGroup = this.device.createBindGroup({
+      label: "SelectionPass Frame Bind Group",
+      layout: selectionPipeline.getBindGroupLayout(0),
+      entries: [
+        {
+          binding: 0,
+          resource: {
+            buffer: this.frameUniformBuffer.buffer,
+          },
+        },
+      ],
+    });
+
     this.geometryPass.setBindGroups(
       frameBindGroup,
       objectBindGroup,
@@ -397,12 +432,14 @@ export class Renderer {
       wireframeFrameBindGroup,
       wireframeObjectBindGroup,
     );
+    this.selectionPass.setBindGroup(selectionFrameBindGroup);
 
     Logger.verbose("Renderer", "Bind groups created for GeometryPass");
   }
 
   private buildFrameBuffer(): void {
     const viewMatrix = this.player.getCameraMatrix();
+
     const projectionMatrix = mat4.perspective(
       (90 * Math.PI) / 180,
       this.width / this.height,

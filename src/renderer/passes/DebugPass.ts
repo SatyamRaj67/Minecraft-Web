@@ -49,6 +49,7 @@ export class DebugPass implements RenderPass {
       DebugMode.AO,
       DebugMode.LIT,
       DebugMode.SHADOW,
+      DebugMode.SELECTION,
     ]) {
       const buffer = createUniformBuffer(device, 16, `Debug Mode ${mode}`);
       this.setMode(mode, buffer);
@@ -64,8 +65,6 @@ export class DebugPass implements RenderPass {
   onResize(_w: number, _h: number): void {}
 
   setMode(mode: number, buffer: GpuBuffer): void {
-    // if (this.debugBuffer.buffer) return;
-
     const data = new ArrayBuffer(16);
     new Uint32Array(data)[0] = mode; // mode
     new Float32Array(data)[1] = 0.1; // near
@@ -101,10 +100,11 @@ export class DebugPass implements RenderPass {
     const normalView = resources.get(RenderResource.GBUFFER_NORMAL);
     const depthView = resources.get(RenderResource.GBUFFER_DEPTH);
     const wireframeView = resources.get(RenderResource.GBUFFER_WIREFRAME);
+    const selectionView = resources.get(RenderResource.GBUFFER_SELECTION);
     const shadowView = resources.get(RenderResource.SHADOW_MAP);
     const litView = resources.get(RenderResource.LIT_COLOR);
 
-    if (!albedoView || !normalView || !depthView || !wireframeView || !shadowView || !litView) {
+    if (!albedoView || !normalView || !depthView || !wireframeView || !selectionView || !shadowView || !litView) {
       Logger.error(`${this.name}: missing required resource views`);
       return;
     }
@@ -121,6 +121,7 @@ export class DebugPass implements RenderPass {
         { binding: DebugInputBinding.NORMAL, resource: normalView },
         { binding: DebugInputBinding.DEPTH, resource: depthView },
         { binding: DebugInputBinding.WIREFRAME, resource: wireframeView },
+        { binding: DebugInputBinding.SELECTION, resource: selectionView },
         { binding: DebugInputBinding.LIT, resource: litView },
         { binding: DebugInputBinding.SHADOW, resource: shadowView },
       ],

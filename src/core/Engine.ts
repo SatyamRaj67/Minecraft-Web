@@ -11,6 +11,7 @@ import { globalBus } from "./events/EventBus";
 import { DebugPanels } from "../debug/DebugPanels";
 import { World } from "./world/World";
 import { renderSettings } from "../renderer/RenderSettings";
+import { BlockInteractor } from "./world/BlockInteractor";
 
 export interface EngineConfig {
   canvas: HTMLCanvasElement;
@@ -30,6 +31,7 @@ export class Engine {
   private debugOverlay!: DebugOverlay;
 
   private world!: World;
+  private interactor!: BlockInteractor;
 
   private renderer!: Renderer;
 
@@ -46,6 +48,12 @@ export class Engine {
     this.player = new Player(this.inputManager);
 
     this.world = new World(gpu.device);
+
+    this.interactor = new BlockInteractor(
+      config.canvas,
+      this.world,
+      this.player,
+    );
 
     // === Aside ===
     this.aside = new Aside(config.aside, gpu.device, gpu.format);
@@ -117,6 +125,10 @@ export class Engine {
     if (!renderSettings.freezeFrustum) {
       this.world.update(this.player.position);
     }
+
+    const hit = this.interactor.update();
+    this.renderer.setSelectedBlock(hit ? hit.block : null);
+
     this.renderer.update();
 
     this.inputManager.endFrame();

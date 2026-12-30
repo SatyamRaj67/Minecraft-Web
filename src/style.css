@@ -11,7 +11,7 @@
 
   --aside-width: 200px;
 
-    --tp-base-background-color: hsla(0, 0%, 0%, 1.00);
+  --tp-base-background-color: hsla(0, 0%, 0%, 1.00);
   --tp-base-shadow-color: hsla(0, 0%, 0%, 0.2);
   --tp-button-background-color: hsla(0, 0%, 70%, 1.00);
   --tp-button-background-color-active: hsla(0, 0%, 85%, 1.00);
@@ -49,6 +49,16 @@ body {
   overflow: hidden;
 }
 
+main {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100vw - var(--aside-width));
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
 section {
   position: absolute;
   width: 100vw;
@@ -67,17 +77,37 @@ ul {
 /* === GAME SECTION === */
 canvas {
   height: 100%;
-  width: calc(100% - var(--aside-width));
+  width: 100%;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
 
-canvas#game-canvas {
+#crosshair {
   position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 0;
-  image-rendering: crisp-edges;
+  top: 50%;
+  left: 50%;
+}
+
+#crosshair::before,
+#crosshair::after {
+  content: "";
+  position: absolute;
+  background-color: var(--foreground);
+  mix-blend-mode: difference;
+}
+
+#crosshair::before {
+  width: 2px;
+  height: 20px;
+  top: -10px;
+  left: -1px;
+}
+
+#crosshair::after {
+  width: 20px;
+  height: 2px;
+  top: -1px;
+  left: -10px;
 }
 
 aside {

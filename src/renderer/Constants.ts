@@ -4,6 +4,7 @@ export const enum RenderResource {
   GBUFFER_NORMAL = "gbuffer_normal",
   GBUFFER_DEPTH = "gbuffer_depth",
   GBUFFER_WIREFRAME = "gbuffer_wireframe",
+  GBUFFER_SELECTION = "gbuffer_selection",
   LIT_COLOR = "lit_color",
   SHADOW_MAP = "shadow_map",
 }
@@ -16,6 +17,7 @@ export const enum DebugMode {
   AO = 4,
   LIT = 5,
   SHADOW = 6,
+  SELECTION = 7,
 }
 
 export const enum GeometryGroup {
@@ -72,6 +74,7 @@ export const enum DebugInputBinding {
   WIREFRAME = 4,
   LIT = 5,
   SHADOW = 6,
+  SELECTION = 7,
 }
 
 export const enum TerrainAttribute {

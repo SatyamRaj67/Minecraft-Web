@@ -20,6 +20,7 @@ const DEFAULT_SCREENS: DebugScreen[] = [
   { label: "AO", mode: DebugMode.AO },
   { label: "Lit", mode: DebugMode.LIT },
   { label: "Shadow", mode: DebugMode.SHADOW },
+  { label: "Selection", mode: DebugMode.SELECTION },
 ];
 
 export class Aside {
@@ -69,18 +70,49 @@ export class Aside {
     this.syncLabels();
 
     globalBus.on("input:keyDown", (code, repeat) => {
-      if (!repeat && code == "F2") this.toggle;
+      if (repeat) return;
 
-      if (!repeat && code == "Digit0") this.swap(0);
-      if (!repeat && code == "Digit1") this.swap(1);
-      if (!repeat && code == "Digit2") this.swap(2);
-      if (!repeat && code == "Digit3") this.swap(3);
-      if (!repeat && code == "Digit4") this.swap(4);
-      if (!repeat && code == "Digit5") this.swap(5);
-      if (!repeat && code == "Digit6") this.swap(6);
-      if (!repeat && code == "Digit7") this.swap(7);
-      if (!repeat && code == "Digit8") this.swap(8);
-      if (!repeat && code == "Digit9") this.swap(9);
+      switch (code) {
+        case "F2":
+          this.toggle();
+          break;
+
+        case "Digit0":
+          this.swap(0);
+          break;
+
+        case "Digit1":
+          this.swap(1);
+          break;
+
+        case "Digit2":
+          this.swap(2);
+          break;
+
+        case "Digit3":
+          this.swap(3);
+          break;
+
+        case "Digit4":
+          this.swap(4);
+          break;
+
+        case "Digit5":
+          this.swap(5);
+          break;
+
+        case "Digit6":
+          this.swap(6);
+          break;
+
+        case "Digit7":
+          this.swap(7);
+          break;
+
+        case "Digit8":
+          this.swap(8);
+          break;
+      }
     });
 
     // Just for debugging

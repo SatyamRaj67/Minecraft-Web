@@ -30,6 +30,8 @@ var uWireframe: texture_2d<f32>;
 var uLit: texture_2d<f32>;
 @group(1) @binding(6)
 var uShadow: texture_depth_2d;
+@group(1) @binding(7)
+var uSelection: texture_2d<f32>;
 
 // --- GROUP 2:  Lighting and Other Scene Invariants ---
 // --- GROUP 3: Material Bindings ---
@@ -162,7 +164,17 @@ fn fs_main(input: FragIn) -> FragOut {
                     depth >= 0.99999,
                 );
         }
+        case 7u {
+            let sel = textureSample(uSelection, uSampler, input.uv);
+            let bg = vec3f(0.05, 0.06, 0.08);
+            output.color = vec4f(sel.rgb + bg * (1.0 - sel.a), 1.0);
+        }
         default { output.color = vec4f(textureSample(uAlbedo, uSampler, input.uv).xyz, 1.0); }
+    }
+
+    if uDebug.mode != 6u && uDebug.mode != 7u {
+        let sel = textureSample(uSelection, uSampler, input.uv);
+        output.color = vec4f(sel.rgb + output.color.rgb * (1.0 - sel.a), 1.0);
     }
 
     return output;
