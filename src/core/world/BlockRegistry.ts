@@ -67,10 +67,10 @@ const BLOCK_FACE_TEXTURES = new Uint16Array([
   TexLayer.Dirt,
   TexLayer.Dirt,
   // GRASS(4)
-  TexLayer.GrassSide,
   TexLayer.GrassTop,
-  TexLayer.GrassSide,
-  TexLayer.GrassSide,
+  TexLayer.GrassTop,
+  TexLayer.GrassTop,
+  TexLayer.GrassTop,
   TexLayer.Dirt,
   TexLayer.GrassTop,
   // SNOW(5)
