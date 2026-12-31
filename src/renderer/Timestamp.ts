@@ -29,7 +29,7 @@ export interface FrameTimingResult {
 }
 
 export default class Timestamp {
-  private static readonly MAX_PASSES_PER_FRAME = 16;
+  private static readonly MAX_PASSES_PER_FRAME = 32;
 
   private device: GPUDevice;
   private hasTimestampQuery: boolean = false;

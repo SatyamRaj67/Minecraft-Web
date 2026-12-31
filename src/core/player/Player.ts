@@ -1,19 +1,34 @@
 import { mat4 } from "wgpu-matrix";
 import type { InputManager } from "../input/InputManager";
+import { createAABBCuboid, type AABB } from "../physics/AABB";
+import type { PhysicsBody } from "../physics/PhysicsBody";
 
-const EYE_HEIGHT = 1.6; // Player's eye height in meters
+const EYE_HEIGHT = 1.62;
+const PLAYER_WIDTH = 0.6;
+const PLAYER_HEIGHT = 1.8;
 
-const MOVE_SPEED = 10;
+const WALK_SPEED = 5.5;
+const FLY_SPEED = 14.0;
+const JUMP_VELOCITY = 9.0;
+
+const GROUND_ACCEL = 20.0;
+const AIR_ACCEL = 12.0;
+
 const MOUSE_SENSITIVITY = 0.15;
 const MAX_PITCH = 89;
 
-// const JUMP_VELOCITY = 10;
-// const GRAVITY = -36;
-
-export class Player {
+export class Player implements PhysicsBody{
   position: [number, number, number];
   velocity: [number, number, number];
   rotation: [number, number];
+
+  readonly width = PLAYER_WIDTH;
+  readonly height = PLAYER_HEIGHT;
+
+  grounded = false;
+  useGravity = true;
+  noclip = false;
+  isFlying = false;
 
   private inputManager: InputManager;
 
@@ -37,48 +52,56 @@ export class Player {
     if (this.rotation[0] < 0) this.rotation[0] += 360;
     if (this.rotation[0] >= 360) this.rotation[0] -= 360;
 
-    if (this.inputManager.isHeld("Key:KeyA")) this.velocity[0] -= 1;
-    if (this.inputManager.isHeld("Key:KeyD")) this.velocity[0] += 1;
-    if (this.inputManager.isHeld("Key:KeyW")) this.velocity[2] -= 1;
-    if (this.inputManager.isHeld("Key:KeyS")) this.velocity[2] += 1;
-
-    if (this.inputManager.isHeld("Key:ShiftLeft")) this.velocity[1] -= 1;
-    if (this.inputManager.isHeld("Key:Space")) this.velocity[1] += 1;
-
-    // const jumpHeld = this.inputManager.isHeld("Key:Space");
-
-    // const isGrounded = this.position[1] <= 0;
-    // if (jumpHeld && isGrounded) {
-    //   this.velocity[1] = JUMP_VELOCITY;
-    // }
-
-    const length = Math.hypot(this.velocity[0], this.velocity[2]);
-    if (length > 0) {
-      this.velocity[0] /= length;
-      this.velocity[2] /= length;
+    // FLY MODE GO VROOOOOOOOOOOMMMM!!
+    if (this.inputManager.wasPressed("Key:KeyF")) {
+      this.isFlying = !this.isFlying;
+      this.useGravity = !this.isFlying;
+      if (this.isFlying) {
+        this.velocity[1] = 0;
+        this.grounded = false;
+      }
     }
 
-    // this.velocity[1] += GRAVITY * dt; // Apply gravity
+    let localX = 0;
+    let localZ = 0;
+    if (this.inputManager.isHeld("Key:KeyA")) localX -= 1;
+    if (this.inputManager.isHeld("Key:KeyD")) localX += 1;
+    if (this.inputManager.isHeld("Key:KeyW")) localZ -= 1;
+    if (this.inputManager.isHeld("Key:KeyS")) localZ += 1;
 
-    const localX = this.velocity[0];
-    const localY = this.velocity[1];
-    const localZ = this.velocity[2];
+    const length = Math.hypot(localX, localZ);
+    if (length > 0) {
+      localX /= length;
+      localZ /= length;
+    }
 
     const yaw = (this.rotation[0] * Math.PI) / 180;
-    const worldX = localX * Math.cos(yaw) + localZ * Math.sin(yaw);
-    const worldZ = -localX * Math.sin(yaw) + localZ * Math.cos(yaw);
+    const wishX = localX * Math.cos(yaw) + localZ * Math.sin(yaw);
+    const wishZ = -localX * Math.sin(yaw) + localZ * Math.cos(yaw);
 
-    this.position[0] += worldX * MOVE_SPEED * dt;
-    this.position[1] += localY * MOVE_SPEED * dt;
-    this.position[2] += worldZ * MOVE_SPEED * dt;
+    if (this.isFlying) {
+      let localY = 0;
+      if (this.inputManager.isHeld("Key:Space")) localY += 1;
+      if (this.inputManager.isHeld("Key:ShiftLeft")) localY -= 1;
 
-    // if (this.position[1] < 0) {
-    //   this.position[1] = 0;
-    //   this.velocity[1] = 0;
-    // }
-    this.velocity[0] = 0;
-    this.velocity[1] = 0;
-    this.velocity[2] = 0;
+      localX = wishX * FLY_SPEED;
+      this.velocity[1] = localY * FLY_SPEED;
+      this.velocity[2] = wishZ * FLY_SPEED;
+    } else {
+      const targetX = wishX * WALK_SPEED;
+      const targetZ = wishZ * WALK_SPEED;
+
+      const accel = this.grounded ? GROUND_ACCEL : AIR_ACCEL;
+      const blend = Math.min(1, accel * dt);
+
+      this.velocity[0] += (targetX - this.velocity[0]) * blend;
+      this.velocity[2] += (targetZ - this.velocity[2]) * blend;
+
+      if (this.grounded && this.inputManager.isHeld("Key:Space")) {
+        this.velocity[1] = JUMP_VELOCITY;
+        this.grounded = false;
+      }
+    }
   }
 
   getCameraMatrix(): Float32Array {
@@ -100,14 +123,23 @@ export class Player {
     return cameraMatrix;
   }
 
+  getAABB(): AABB {
+    return createAABBCuboid(
+      this.position[0],
+      this.position[1],
+      this.position[2],
+      PLAYER_WIDTH,
+      PLAYER_HEIGHT,
+    );
+  }
+
   // === Debug ===
-  get PlayerSnap(): {
-    position: [number, number, number];
-    rotation: [number, number];
-  } {
+  get PlayerSnap() {
     return {
       position: [...this.position] as [number, number, number],
       rotation: [...this.rotation] as [number, number],
+      grounded: this.grounded,
+      isFlying: this.isFlying,
     };
   }
 }

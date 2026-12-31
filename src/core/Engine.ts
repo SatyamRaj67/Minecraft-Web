@@ -12,6 +12,7 @@ import { DebugPanels } from "../debug/DebugPanels";
 import { World } from "./world/World";
 import { renderSettings } from "../renderer/RenderSettings";
 import { BlockInteractor } from "./world/BlockInteractor";
+import { VoxelPhysics } from "./physics/VoxelPhysics";
 
 export interface EngineConfig {
   canvas: HTMLCanvasElement;
@@ -24,6 +25,8 @@ export class Engine {
   private lastTimestamp: number = 0;
   private rafHandle: number | null = null;
 
+  private resizeObserver: ResizeObserver | null = null;
+
   private player!: Player;
   private inputManager!: InputManager;
 
@@ -32,6 +35,8 @@ export class Engine {
 
   private world!: World;
   private interactor!: BlockInteractor;
+
+  private physics!: VoxelPhysics;
 
   private renderer!: Renderer;
 
@@ -55,6 +60,8 @@ export class Engine {
       this.player,
     );
 
+    this.physics = new VoxelPhysics(this.world);
+
     // === Aside ===
     this.aside = new Aside(config.aside, gpu.device, gpu.format);
 
@@ -77,16 +84,17 @@ export class Engine {
     debugPanels.LightingPlugin();
 
     // === Canvas Resize Observer ===
-    const resizeObserver = new ResizeObserver(() => {
+    this.resizeObserver = new ResizeObserver(() => {
       const w = config.canvas.clientWidth * devicePixelRatio;
       const h = config.canvas.clientHeight * devicePixelRatio;
 
+      if (w === config.canvas.width && h === config.canvas.height) return;
+
       config.canvas.width = w;
       config.canvas.height = h;
-
       globalBus.emit("engine:resize", w, h);
     });
-    resizeObserver.observe(config.canvas);
+    this.resizeObserver.observe(config.canvas);
 
     globalBus.emit("engine:init");
 
@@ -121,6 +129,7 @@ export class Engine {
     FrameStats.beginFrame();
 
     this.player.update(dt);
+    this.physics.step(this.player, dt);
     this.debugOverlay.update();
     if (!renderSettings.freezeFrustum) {
       this.world.update(this.player.position);
@@ -139,6 +148,10 @@ export class Engine {
   destroy(): void {
     this.stop();
 
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+
+    this.interactor.destroy();
     this.renderer.destroy();
     this.debugOverlay.destroy();
     this.inputManager.destroy();
@@ -146,7 +159,6 @@ export class Engine {
     this.aside.destroy();
 
     globalBus.clear();
-
     Logger.info("Engine: destroyed");
   }
 }

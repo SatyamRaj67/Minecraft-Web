@@ -104,7 +104,7 @@ export class GeometryPass implements RenderPass {
           view: normalView,
           loadOp: "clear",
           storeOp: "store",
-          clearValue: { r: 0.1, g: 0.1, b: 0.1, a: 1.0 },
+          clearValue: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
         },
       ],
       depthStencilAttachment: {
@@ -215,6 +215,7 @@ export class GeometryPass implements RenderPass {
       },
       primitive: {
         topology: "triangle-list",
+        cullMode: "back",
       },
     });
   }

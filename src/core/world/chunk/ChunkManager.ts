@@ -136,6 +136,7 @@ export class ChunkManager implements BlockSampler {
     if (!chunk.setBlock(lx, ly, lz, blockId)) return false;
 
     chunk.dirty = true;
+    chunk.version++;
 
     // Mark neighboring chunks as dirty if the block is on the edge
     const dxMin = lx === 0 ? -1 : 0;
@@ -277,7 +278,7 @@ export class ChunkManager implements BlockSampler {
         );
         capacity--;
       }
-      
+
       for (const chunk of toGen) {
         if (capacity <= 0) break;
         chunk.state = ChunkState.Generating;
@@ -308,6 +309,18 @@ export class ChunkManager implements BlockSampler {
       this.renderableDirty = false;
     }
     return this.renderableList;
+  }
+
+  isChunkGenerated(wx: number, wy: number, wz: number): boolean {
+    const cx = Math.floor(wx) >> CHUNK_SHIFT;
+    const cy = Math.floor(wy) >> CHUNK_SHIFT;
+    const cz = Math.floor(wz) >> CHUNK_SHIFT;
+
+    if (cz < this.minChunkY) return true;
+
+    const chunk = this.chunks.get(chunkKey(cx, cy, cz));
+
+    return chunk !== undefined && chunk.state >= ChunkState.Generated;
   }
 
   estimateVRAMUsage(): number {

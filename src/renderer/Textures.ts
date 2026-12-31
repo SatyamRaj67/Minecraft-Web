@@ -26,7 +26,7 @@ export class Textures {
   async createTexture(
     url: string,
     format: GPUTextureFormat = "rgba8unorm",
-    tileSize: number = 16,
+    tileSize?: number,
   ): Promise<GPUTexture> {
     const source = await this.loadImageBitmap(url, tileSize);
     const texture = this.device.createTexture({

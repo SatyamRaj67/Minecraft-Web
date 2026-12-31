@@ -24,6 +24,10 @@ export class DebugPass implements RenderPass {
   private debugBuffers = new Map<number, GpuBuffer>();
   private debugBindGroups = new Map<number, GPUBindGroup>();
 
+  // === Caching ===
+  private textureBindGroup: GPUBindGroup | null = null;
+  private cachedViews: GPUTextureView[] = [];
+
   private linearSampler!: GPUSampler;
 
   onInit(
@@ -62,7 +66,10 @@ export class DebugPass implements RenderPass {
     return this.pipeline;
   }
 
-  onResize(_w: number, _h: number): void {}
+  onResize(_w: number, _h: number): void {
+    this.textureBindGroup = null;
+    this.cachedViews.length = 0;
+  }
 
   setMode(mode: number, buffer: GpuBuffer): void {
     const data = new ArrayBuffer(16);
@@ -104,28 +111,55 @@ export class DebugPass implements RenderPass {
     const shadowView = resources.get(RenderResource.SHADOW_MAP);
     const litView = resources.get(RenderResource.LIT_COLOR);
 
-    if (!albedoView || !normalView || !depthView || !wireframeView || !selectionView || !shadowView || !litView) {
+    if (
+      !albedoView ||
+      !normalView ||
+      !depthView ||
+      !wireframeView ||
+      !selectionView ||
+      !shadowView ||
+      !litView
+    ) {
       Logger.error(`${this.name}: missing required resource views`);
       return;
     }
 
-    const textureBindGroup = this.device.createBindGroup({
-      label: "Debug Pass Texture Bind Group",
-      layout: this.pipeline.getBindGroupLayout(DebugGroup.INPUTS),
-      entries: [
-        {
-          binding: DebugInputBinding.SAMPLER,
-          resource: this.linearSampler,
-        },
-        { binding: DebugInputBinding.ALBEDO, resource: albedoView },
-        { binding: DebugInputBinding.NORMAL, resource: normalView },
-        { binding: DebugInputBinding.DEPTH, resource: depthView },
-        { binding: DebugInputBinding.WIREFRAME, resource: wireframeView },
-        { binding: DebugInputBinding.SELECTION, resource: selectionView },
-        { binding: DebugInputBinding.LIT, resource: litView },
-        { binding: DebugInputBinding.SHADOW, resource: shadowView },
-      ],
-    });
+    const currentViews = [
+      albedoView,
+      normalView,
+      depthView,
+      wireframeView,
+      selectionView,
+      shadowView,
+      litView,
+    ];
+
+    const viewsChanged =
+      !this.textureBindGroup ||
+      currentViews.some((v, i) => v !== this.cachedViews[i]);
+
+    if (viewsChanged) {
+      this.cachedViews = currentViews;
+
+      this.textureBindGroup = this.device.createBindGroup({
+        label: "Debug Pass Texture Bind Group",
+        layout: this.pipeline.getBindGroupLayout(DebugGroup.INPUTS),
+        entries: [
+          {
+            binding: DebugInputBinding.SAMPLER,
+            resource: this.linearSampler,
+          },
+          { binding: DebugInputBinding.ALBEDO, resource: albedoView },
+          { binding: DebugInputBinding.NORMAL, resource: normalView },
+          { binding: DebugInputBinding.DEPTH, resource: depthView },
+          { binding: DebugInputBinding.WIREFRAME, resource: wireframeView },
+          { binding: DebugInputBinding.SELECTION, resource: selectionView },
+          { binding: DebugInputBinding.LIT, resource: litView },
+          { binding: DebugInputBinding.SHADOW, resource: shadowView },
+        ],
+      });
+    }
+    this.lastDrawCallCount = 0;
 
     for (const { handle, mode } of this.outputs) {
       const targetView = resources.get(handle);
@@ -137,8 +171,6 @@ export class DebugPass implements RenderPass {
         );
         continue;
       }
-
-      this.lastDrawCallCount = 0;
 
       const renderPassDescriptor: GPURenderPassDescriptor = {
         label: `${this.name}: ${handle}`,
@@ -159,7 +191,7 @@ export class DebugPass implements RenderPass {
       );
       pass.setPipeline(this.pipeline);
       pass.setBindGroup(0, debugBindGroup);
-      pass.setBindGroup(1, textureBindGroup);
+      pass.setBindGroup(1, this.textureBindGroup!);
       pass.draw(3);
       pass.end();
 
@@ -172,6 +204,9 @@ export class DebugPass implements RenderPass {
       buffer.destroy();
     }
     this.debugBuffers.clear();
+    this.debugBindGroups.clear();
+    this.textureBindGroup = null;
+    this.cachedViews.length = 0;
   }
 
   //   === Private Helper ===

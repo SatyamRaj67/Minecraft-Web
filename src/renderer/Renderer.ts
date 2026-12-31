@@ -132,8 +132,11 @@ export class Renderer {
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;
+    this.geometryPass.onResize(width, height);
+    this.shadowPass.onResize(width, height);
     this.wireframePass.onResize(width, height);
     this.lightingPass.onResize(width, height);
+    this.selectionPass.onResize(width, height);
     this.debugPass.onResize(width, height);
     this.graph.updateSwapchainSize(width, height);
 

@@ -1,4 +1,5 @@
 import { globalBus, type Unsubscribe } from "../events/EventBus";
+import { createAABBBlock, testAABB } from "../physics/AABB";
 import type { Player } from "../player/Player";
 import { Block, type BlockId } from "./chunk/Chunk";
 import { Raycast, type VoxelHit } from "./Raycast";
@@ -38,24 +39,21 @@ export class BlockInteractor {
     if (!this.currentHit) return;
     if (document.pointerLockElement !== this.canvas) return;
 
+    const [bx, by, bz] = this.currentHit.block;
+
     switch (button) {
       case 0:
-        const [bx, by, bz] = this.currentHit.block;
         this.world.setBlock(bx, by, bz, Block.Air);
         break;
 
       case 2:
         const [px, py, pz] = this.currentHit.place;
-        const pos = this.player.PlayerSnap.position;
 
-        const inCameraVoxel =
-          Math.floor(pos[0]) === px &&
-          Math.floor(pos[1]) === py &&
-          Math.floor(pos[2]) === pz;
+        // Check for collision
+        if (testAABB(this.player.getAABB(), createAABBBlock(bx, by, bz)))
+          return;
 
-        if (!inCameraVoxel) {
-          this.world.setBlock(px, py, pz, this.selectedBlock);
-        }
+        this.world.setBlock(px, py, pz, this.selectedBlock);
     }
   };
 

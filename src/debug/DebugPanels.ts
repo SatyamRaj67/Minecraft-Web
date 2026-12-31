@@ -131,7 +131,7 @@ export class DebugPanels {
     );
 
     globalBus.on("input:keyDown", (code, repeat) => {
-      if (!repeat && code == "KeyF") {
+      if (!repeat && code == "KeyV") {
         renderSettings.freezeFrustum = !renderSettings.freezeFrustum;
         freezeBinding.refresh();
       }

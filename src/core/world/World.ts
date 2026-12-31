@@ -6,7 +6,11 @@ import type { BlockSampler, Mesher } from "./mesher/Mesher";
 export class World implements BlockSampler {
   readonly chunks: ChunkManager;
 
-  constructor(device: GPUDevice, mesher: Mesher = new BinaryGreedyMesher(), config? : ChunkManagerConfig) {
+  constructor(
+    device: GPUDevice,
+    mesher: Mesher = new BinaryGreedyMesher(),
+    config?: ChunkManagerConfig,
+  ) {
     this.chunks = new ChunkManager(device, mesher, config);
   }
 
@@ -28,6 +32,10 @@ export class World implements BlockSampler {
 
   getRenderableChunks(): readonly Chunk[] {
     return this.chunks.getRenderableChunks();
+  }
+
+  isChunkGenerated(wx: number, wy: number, wz: number): boolean {
+    return this.chunks.isChunkGenerated(wx, wy, wz);
   }
 
   destroy(): void {

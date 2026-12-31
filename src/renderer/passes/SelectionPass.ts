@@ -144,6 +144,8 @@ export class SelectionPass implements RenderPass {
     this.selectionBuffer.write(this.device, this.uniformData);
   }
 
+  onResize(_w: number, _h: number): void {}
+
   execute(
     encoder: GPUCommandEncoder,
     resources: ReadonlyMap<string, GPUTextureView>,
