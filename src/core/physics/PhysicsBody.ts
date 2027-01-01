@@ -3,10 +3,11 @@ export interface PhysicsBody {
   position: [number, number, number];
   velocity: [number, number, number];
 
-  readonly width: number;
-  readonly height: number;
+  width: number;
+  height: number;
 
   grounded: boolean;
   useGravity: boolean;
   noclip: boolean;
+  preventEdgeFall: boolean;
 }

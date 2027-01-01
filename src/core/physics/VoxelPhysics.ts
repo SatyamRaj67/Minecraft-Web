@@ -85,7 +85,9 @@ export class VoxelPhysics {
     }
 
     // Resolve X
-    const resolvedX = this.clipX(box, dx);
+    const safeDx =
+      body.grounded && body.preventEdgeFall ? this.clampLedgeX(box, dx) : dx;
+    const resolvedX = this.clipX(box, safeDx);
     body.position[0] += resolvedX;
     box.minX += resolvedX;
     box.maxX += resolvedX;
@@ -95,7 +97,9 @@ export class VoxelPhysics {
     }
 
     // Resolve Z
-    const resolvedZ = this.clipZ(box, dz);
+    const safeDz =
+      body.grounded && body.preventEdgeFall ? this.clampLedgeZ(box, dz) : dz;
+    const resolvedZ = this.clipZ(box, safeDz);
     body.position[2] += resolvedZ;
     box.minZ += resolvedZ;
     box.maxZ += resolvedZ;
@@ -200,6 +204,103 @@ export class VoxelPhysics {
     }
 
     return allowed;
+  }
+
+  private hasSupport(
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    feetY: number,
+  ): boolean {
+    const by = Math.floor(feetY - 0.05);
+    const x0 = Math.floor(minX + EPS);
+    const x1 = Math.floor(maxX - EPS);
+    const z0 = Math.floor(minZ + EPS);
+    const z1 = Math.floor(maxZ - EPS);
+
+    for (let bz = z0; bz <= z1; bz++) {
+      for (let bx = x0; bx <= x1; bx++) {
+        if (this.isSolid(this.world.getBlock(bx, by, bz))) return true;
+      }
+    }
+    return false;
+  }
+
+  private clampLedgeX(box: AABB, dx: number): number {
+    if (dx === 0) return 0;
+    if (
+      this.hasSupport(
+        box.minX + dx,
+        box.maxX + dx,
+        box.minZ,
+        box.maxZ,
+        box.minY,
+      )
+    ) {
+      return dx;
+    }
+
+    const by = Math.floor(box.minY - EPS);
+    const x0 = Math.floor(box.minX + EPS);
+    const x1 = Math.floor(box.maxX - EPS);
+    const z0 = Math.floor(box.minZ + EPS);
+    const z1 = Math.floor(box.maxZ - EPS);
+
+    let found = false;
+    let bound = dx > 0 ? -Infinity : Infinity;
+
+    for (let bz = z0; bz <= z1; bz++) {
+      for (let bx = x0; bx <= x1; bx++) {
+        if (!this.isSolid(this.world.getBlock(bx, by, bz))) continue;
+        found = true;
+        if (dx > 0) bound = Math.max(bound, bx + 1);
+        else bound = Math.min(bound, bx);
+      }
+    }
+
+    if (!found) return 0;
+    return dx > 0
+      ? Math.min(dx, Math.max(0, bound - EPS - box.minX))
+      : Math.max(dx, Math.min(0, bound + EPS - box.maxX));
+  }
+
+  private clampLedgeZ(box: AABB, dz: number): number {
+    if (dz === 0) return 0;
+    if (
+      this.hasSupport(
+        box.minX,
+        box.maxX,
+        box.minZ + dz,
+        box.maxZ + dz,
+        box.minY,
+      )
+    ) {
+      return dz;
+    }
+
+    const by = Math.floor(box.minY - EPS);
+    const x0 = Math.floor(box.minX + EPS);
+    const x1 = Math.floor(box.maxX - EPS);
+    const z0 = Math.floor(box.minZ + EPS);
+    const z1 = Math.floor(box.maxZ - EPS);
+
+    let found = false;
+    let bound = dz > 0 ? -Infinity : Infinity;
+
+    for (let bz = z0; bz <= z1; bz++) {
+      for (let bx = x0; bx <= x1; bx++) {
+        if (!this.isSolid(this.world.getBlock(bx, by, bz))) continue;
+        found = true;
+        if (dz > 0) bound = Math.max(bound, bz + 1);
+        else bound = Math.min(bound, bz);
+      }
+    }
+
+    if (!found) return 0;
+    return dz > 0
+      ? Math.min(dz, Math.max(0, bound - EPS - box.minZ))
+      : Math.max(dz, Math.min(0, bound + EPS - box.maxZ));
   }
 
   // Check's the area is already generated or not.

@@ -26,8 +26,19 @@ export class InputManager {
     this.attach(this.ac.signal);
   }
 
+  // === Pointer Lock API ===
   get isPointerLocked(): boolean {
     return document.pointerLockElement === this.canvas;
+  }
+
+  setPointerLockGuard(guard: () => boolean): void {
+    this.canLockPointer = guard;
+  }
+
+  releasePointerLock(): void {
+    if (this.isPointerLocked) {
+      document.exitPointerLock();
+    }
   }
 
   /**
@@ -44,6 +55,8 @@ export class InputManager {
   /**  */
   endFrame(): void {
     this.justPressed.clear();
+    this.rawMouseDelta.x = 0;
+    this.rawMouseDelta.y = 0;
   }
 
   /**
@@ -76,6 +89,14 @@ export class InputManager {
     return this.justPressed.has(controlId);
   }
 
+  /**
+   * Consumes a control press, so lower contexts won't see it as pressed
+   * @param controlId ControlId
+   */
+  consumePress(controlId: ControlId): void {
+    this.justPressed.delete(controlId);
+  }
+
   //   === Debug ===
   InputSnapshot() {
     return {
@@ -84,14 +105,11 @@ export class InputManager {
   }
 
   //   === Private Methods ===
-  /**
-   * Presses a control.
-   * It adds the control to the held set and will be released on the next keyup or mouseup event.
-   * @param controlId ControlId
-   */
+
+  private canLockPointer: () => boolean = () => true;
 
   private requestPointerLock(): void {
-    if (this.isPointerLocked) return;
+    if (this.isPointerLocked || !this.canLockPointer()) return;
 
     Promise.resolve(this.canvas.requestPointerLock()).catch(() => {});
   }
@@ -130,6 +148,17 @@ export class InputManager {
       (e: KeyboardEvent) => {
         if (PREVENT_DEFAULT_KEYS.has(e.code)) {
           e.preventDefault();
+        }
+
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable)
+        ) {
+          return;
         }
 
         const id: ControlId = `Key:${e.code}`;

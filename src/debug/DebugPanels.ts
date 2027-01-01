@@ -14,15 +14,18 @@ import { NaiveMesher } from "../core/world/mesher/NaiveMesher";
 import { GreedyMesher } from "../core/world/mesher/GreedyMesher";
 import { BinaryGreedyMesher } from "../core/world/mesher/BinaryGreedyMesher";
 import type { ChunkManagerConfig } from "../core/world/chunk/ChunkManager";
-import { globalBus } from "../core/events/EventBus";
+import type { InputContext } from "../core/input/InputRouter";
 
 export class DebugPanels {
   private overlay: DebugOverlay;
 
   private verboseFolder: FolderApi;
+  
+  private readonly debugInput: InputContext;
 
-  constructor(overlay: DebugOverlay) {
+  constructor(overlay: DebugOverlay, debugInput: InputContext) {
     this.overlay = overlay;
+    this.debugInput = debugInput;
 
     this.verboseFolder = this.overlay.addFolder("Verbose", false);
   }
@@ -130,11 +133,9 @@ export class DebugPanels {
       },
     );
 
-    globalBus.on("input:keyDown", (code, repeat) => {
-      if (!repeat && code == "KeyV") {
-        renderSettings.freezeFrustum = !renderSettings.freezeFrustum;
-        freezeBinding.refresh();
-      }
+    this.debugInput.onPressed("toggleFreezeFrustum", () => {
+      renderSettings.freezeFrustum = !renderSettings.freezeFrustum;
+      freezeBinding.refresh();
     });
 
     folder.addButton({ title: "Remesh All" }).on("click", () => {

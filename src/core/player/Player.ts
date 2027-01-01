@@ -1,47 +1,62 @@
-import { mat4 } from "wgpu-matrix";
-import type { InputManager } from "../input/InputManager";
 import { createAABBCuboid, type AABB } from "../physics/AABB";
 import type { PhysicsBody } from "../physics/PhysicsBody";
+import type { InputContext } from "../input/InputRouter";
+import type { Camera } from "../camera/Camera";
 
-const EYE_HEIGHT = 1.62;
+const STAND_HEIGHT = 1.8;
+const CROUCH_HEIGHT = 1.5;
+const STAND_EYE_HEIGHT = 1.62;
+const CROUCH_EYE_HEIGHT = 1.27;
 const PLAYER_WIDTH = 0.6;
-const PLAYER_HEIGHT = 1.8;
 
-const WALK_SPEED = 5.5;
+const WALK_SPEED = 5.0;
+const SPRINT_SPEED = 7.4;
+const CROUCH_SPEED = 2.1;
 const FLY_SPEED = 14.0;
+const FLY_SPRINT_SPEED = 26.0;
 const JUMP_VELOCITY = 9.0;
 
-const GROUND_ACCEL = 20.0;
+const GROUND_ACCEL = 40.0;
 const AIR_ACCEL = 12.0;
+
+const BASE_FOV = 75;
+const SPRINT_FOV = 84;
+const FOV_LERP_SPEED = 12;
+const EYE_LERP_SPEED = 16;
 
 const MOUSE_SENSITIVITY = 0.15;
 const MAX_PITCH = 89;
 
-export class Player implements PhysicsBody{
-  position: [number, number, number];
-  velocity: [number, number, number];
-  rotation: [number, number];
+export class Player implements PhysicsBody {
+  position: [number, number, number] = [0, 69, 0];
+  velocity: [number, number, number] = [0, 0, 0];
+  rotation: [number, number] = [45, 0];
 
-  readonly width = PLAYER_WIDTH;
-  readonly height = PLAYER_HEIGHT;
+  width = PLAYER_WIDTH;
+  height = STAND_HEIGHT;
 
   grounded = false;
   useGravity = true;
   noclip = false;
+  preventEdgeFall = false;
+
   isFlying = false;
+  isSprinting = false;
+  isCrouching = false;
 
-  private inputManager: InputManager;
+  private currentEyeHeight = STAND_EYE_HEIGHT;
+  private currentFov = BASE_FOV;
+  private input: InputContext;
+  private readonly camera: Camera;
 
-  constructor(inputManager: InputManager) {
-    this.position = [0, 69, 0];
-    this.velocity = [0, 0, 0];
-    this.rotation = [225, 0];
-
-    this.inputManager = inputManager;
+  constructor(input: InputContext, camera: Camera) {
+    this.input = input;
+    this.camera = camera;
+    this.syncCamera(1);
   }
 
   update(dt: number): void {
-    const rawMouseDelta = this.inputManager.consumeMouseDelta();
+    const rawMouseDelta = this.input.consumeMouseDelta();
     this.rotation[0] -= rawMouseDelta.x * MOUSE_SENSITIVITY;
     this.rotation[1] -= rawMouseDelta.y * MOUSE_SENSITIVITY;
     this.rotation[1] = Math.max(
@@ -53,21 +68,21 @@ export class Player implements PhysicsBody{
     if (this.rotation[0] >= 360) this.rotation[0] -= 360;
 
     // FLY MODE GO VROOOOOOOOOOOMMMM!!
-    if (this.inputManager.wasPressed("Key:KeyF")) {
+    if (this.input.consume("toggleFly")) {
       this.isFlying = !this.isFlying;
       this.useGravity = !this.isFlying;
+      this.preventEdgeFall = !this.isFlying;
       if (this.isFlying) {
         this.velocity[1] = 0;
         this.grounded = false;
+        this.isCrouching = false;
+        this.height = STAND_HEIGHT;
       }
     }
 
-    let localX = 0;
-    let localZ = 0;
-    if (this.inputManager.isHeld("Key:KeyA")) localX -= 1;
-    if (this.inputManager.isHeld("Key:KeyD")) localX += 1;
-    if (this.inputManager.isHeld("Key:KeyW")) localZ -= 1;
-    if (this.inputManager.isHeld("Key:KeyS")) localZ += 1;
+    let localX = this.input.getAxis("moveLeft", "moveRight");
+    let localZ = this.input.getAxis("moveForward", "moveBack");
+    const movingForward = localZ < 0;
 
     const length = Math.hypot(localX, localZ);
     if (length > 0) {
@@ -80,47 +95,47 @@ export class Player implements PhysicsBody{
     const wishZ = -localX * Math.sin(yaw) + localZ * Math.cos(yaw);
 
     if (this.isFlying) {
-      let localY = 0;
-      if (this.inputManager.isHeld("Key:Space")) localY += 1;
-      if (this.inputManager.isHeld("Key:ShiftLeft")) localY -= 1;
-
-      localX = wishX * FLY_SPEED;
-      this.velocity[1] = localY * FLY_SPEED;
-      this.velocity[2] = wishZ * FLY_SPEED;
-    } else {
-      const targetX = wishX * WALK_SPEED;
-      const targetZ = wishZ * WALK_SPEED;
-
-      const accel = this.grounded ? GROUND_ACCEL : AIR_ACCEL;
-      const blend = Math.min(1, accel * dt);
-
-      this.velocity[0] += (targetX - this.velocity[0]) * blend;
-      this.velocity[2] += (targetZ - this.velocity[2]) * blend;
-
-      if (this.grounded && this.inputManager.isHeld("Key:Space")) {
-        this.velocity[1] = JUMP_VELOCITY;
-        this.grounded = false;
-      }
+      let localY = this.input.getAxis("descend", "jump");
+      const speed = this.input.isHeld("sprint") ? FLY_SPRINT_SPEED : FLY_SPEED;
+      this.isSprinting = this.input.isHeld("sprint") && length > 0;
+      this.velocity[0] = wishX * speed;
+      this.velocity[1] = localY * speed;
+      this.velocity[2] = wishZ * speed;
+      return;
     }
-  }
 
-  getCameraMatrix(): Float32Array {
-    const cameraMatrix = mat4.create();
+    const wantsToCrouch = this.input.isHeld("crouch");
+    if (wantsToCrouch) {
+      this.isCrouching = true;
+      this.height = CROUCH_HEIGHT;
+    } else if (this.isCrouching) {
+      this.isCrouching = false;
+      this.height = STAND_HEIGHT;
+    }
+    this.preventEdgeFall = this.isCrouching;
 
-    const yaw = (this.rotation[0] * Math.PI) / 180;
-    const pitch = (this.rotation[1] * Math.PI) / 180;
+    this.isSprinting =
+      !this.isCrouching && movingForward && this.input.isHeld("sprint");
 
-    mat4.identity(cameraMatrix);
-    mat4.rotateX(cameraMatrix, -pitch, cameraMatrix);
-    mat4.rotateY(cameraMatrix, -yaw, cameraMatrix);
+    const moveSpeed = this.isCrouching
+      ? CROUCH_SPEED
+      : this.isSprinting
+        ? SPRINT_SPEED
+        : WALK_SPEED;
 
-    mat4.translate(
-      cameraMatrix,
-      [-this.position[0], -this.position[1] - EYE_HEIGHT, -this.position[2]],
-      cameraMatrix,
-    );
+    const targetX = wishX * moveSpeed;
+    const targetZ = wishZ * moveSpeed;
 
-    return cameraMatrix;
+    const accel = this.grounded ? GROUND_ACCEL : AIR_ACCEL;
+    const blend = Math.min(1, accel * dt);
+
+    this.velocity[0] += (targetX - this.velocity[0]) * blend;
+    this.velocity[2] += (targetZ - this.velocity[2]) * blend;
+
+    if (this.grounded && this.input.isHeld("jump")) {
+      this.velocity[1] = JUMP_VELOCITY;
+      this.grounded = false;
+    }
   }
 
   getAABB(): AABB {
@@ -128,8 +143,27 @@ export class Player implements PhysicsBody{
       this.position[0],
       this.position[1],
       this.position[2],
-      PLAYER_WIDTH,
-      PLAYER_HEIGHT,
+      this.width,
+      this.height,
+    );
+  }
+
+  syncCamera(dt: number): void {
+    const targetEye = this.isCrouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
+    const eyeT = 1 - Math.exp(-EYE_LERP_SPEED * dt);
+    this.currentEyeHeight += (targetEye - this.currentEyeHeight) * eyeT;
+
+    const targetFov = this.isSprinting ? SPRINT_FOV : BASE_FOV;
+    const fovT = 1 - Math.exp(-FOV_LERP_SPEED * dt);
+    this.currentFov += (targetFov - this.currentFov) * fovT;
+
+    this.camera.setFov(this.currentFov);
+    this.camera.setTransform(
+      this.position.map(
+        (v, i) => v + (i === 1 ? this.currentEyeHeight : 0),
+      ) as [number, number, number],
+      this.rotation[0],
+      this.rotation[1],
     );
   }
 
@@ -140,6 +174,8 @@ export class Player implements PhysicsBody{
       rotation: [...this.rotation] as [number, number],
       grounded: this.grounded,
       isFlying: this.isFlying,
+      isSprinting: this.isSprinting,
+      isCrouching: this.isCrouching,
     };
   }
 }

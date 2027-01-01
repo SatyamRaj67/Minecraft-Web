@@ -1,4 +1,4 @@
-import { globalBus } from "../core/events/EventBus";
+import type { InputContext } from "../core/input/InputRouter";
 import { DebugMode } from "../renderer/Constants";
 import { Logger } from "./Logger";
 
@@ -34,11 +34,16 @@ export class Aside {
   private asideWidth = 200; //px
   private ulElement: HTMLUListElement;
 
+  private debugInput: InputContext;
+
   constructor(
     parentElement: HTMLElement,
     device: GPUDevice,
     format: GPUTextureFormat,
+    debugInput: InputContext,
   ) {
+    this.debugInput = debugInput;
+
     this.parentElement = parentElement;
     document.documentElement.style.setProperty(
       "--aside-width",
@@ -69,53 +74,7 @@ export class Aside {
     this.ulElement.appendChild(fragment);
     this.syncLabels();
 
-    globalBus.on("input:keyDown", (code, repeat) => {
-      if (repeat) return;
-
-      switch (code) {
-        case "F2":
-          this.toggle();
-          break;
-
-        case "Digit0":
-          this.swap(0);
-          break;
-
-        case "Digit1":
-          this.swap(1);
-          break;
-
-        case "Digit2":
-          this.swap(2);
-          break;
-
-        case "Digit3":
-          this.swap(3);
-          break;
-
-        case "Digit4":
-          this.swap(4);
-          break;
-
-        case "Digit5":
-          this.swap(5);
-          break;
-
-        case "Digit6":
-          this.swap(6);
-          break;
-
-        case "Digit7":
-          this.swap(7);
-          break;
-
-        case "Digit8":
-          this.swap(8);
-          break;
-      }
-    });
-
-    // Just for debugging
+    this.debugInput.onPressed("toggleAside", () => this.toggle());
     this.swap(5);
   }
 
@@ -137,7 +96,7 @@ export class Aside {
   get previewSlots(): Array<{
     ctx: GPUCanvasContext;
     mode: number;
-    label: String;
+    label: string;
   }> {
     return this.slots.map((slot, index) => ({
       ctx: slot.ctx,

@@ -13,6 +13,8 @@ import { World } from "./world/World";
 import { renderSettings } from "../renderer/RenderSettings";
 import { BlockInteractor } from "./world/BlockInteractor";
 import { VoxelPhysics } from "./physics/VoxelPhysics";
+import { InputRouter } from "./input/InputRouter";
+import { Camera } from "./camera/Camera";
 
 export interface EngineConfig {
   canvas: HTMLCanvasElement;
@@ -28,7 +30,9 @@ export class Engine {
   private resizeObserver: ResizeObserver | null = null;
 
   private player!: Player;
+  private camera!: Camera;
   private inputManager!: InputManager;
+  private inputRouter!: InputRouter;
 
   private aside!: Aside;
   private debugOverlay!: DebugOverlay;
@@ -50,20 +54,54 @@ export class Engine {
     });
 
     this.inputManager = new InputManager(config.canvas);
-    this.player = new Player(this.inputManager);
+    this.inputRouter = new InputRouter(this.inputManager);
 
-    this.world = new World(gpu.device);
+    const gameplayInput = this.inputRouter.createContext({
+      name: "gameplay",
+      priority: 10,
+      blocksLower: true,
+      pointerLock: "require",
+      enabled: true,
+    });
 
-    this.interactor = new BlockInteractor(
-      config.canvas,
-      this.world,
-      this.player,
+    const uiInput = this.inputRouter.createContext({
+      name: "ui",
+      priority: 30,
+      blocksLower: true,
+      pointerLock: "release",
+      enabled: false,
+    });
+
+    const debugInput = this.inputRouter.createContext({
+      name: "debug",
+      priority: 100,
+      blocksLower: false,
+      pointerLock: "inherit",
+      enabled: true,
+    });
+
+    gameplayInput.onPressed("toggleInventory", () => uiInput.setEnabled(true));
+    uiInput.onPressed("toggleInventory", () => uiInput.setEnabled(false));
+    uiInput.onPressed("pause", () => uiInput.setEnabled(false));
+    debugInput.onPressed("toggleAside", () => this.aside.toggle());
+    debugInput.onPressed(
+      "toggleFreezeFrustum",
+      () => (renderSettings.freezeFrustum = !renderSettings.freezeFrustum),
     );
 
+    this.camera = new Camera();
+    this.player = new Player(gameplayInput, this.camera);
+    this.world = new World(gpu.device);
     this.physics = new VoxelPhysics(this.world);
+    this.interactor = new BlockInteractor(
+      gameplayInput,
+      this.world,
+      this.player,
+      this.camera,
+    );
 
     // === Aside ===
-    this.aside = new Aside(config.aside, gpu.device, gpu.format);
+    this.aside = new Aside(config.aside, gpu.device, gpu.format, debugInput);
 
     // ===  Renderer ===
     this.renderer = new Renderer(
@@ -72,13 +110,17 @@ export class Engine {
       gpu.format,
       this.world,
       this.player,
+      this.camera,
       this.aside,
     );
     await this.renderer.init(config.canvas.width, config.canvas.height);
 
     // === Debug Overlay ===
-    this.debugOverlay = new DebugOverlay(config.canvas.parentElement);
-    const debugPanels = new DebugPanels(this.debugOverlay);
+    this.debugOverlay = new DebugOverlay(
+      config.canvas.parentElement,
+      debugInput,
+    );
+    const debugPanels = new DebugPanels(this.debugOverlay, debugInput);
     debugPanels.PlayerPlugin(this.player);
     debugPanels.WorldPlugin(this.world);
     debugPanels.LightingPlugin();
@@ -128,6 +170,7 @@ export class Engine {
     if (dt > 0.1) dt = 0.1; // clamp to 100ms
     FrameStats.beginFrame();
 
+    this.inputRouter.dispatch();
     this.player.update(dt);
     this.physics.step(this.player, dt);
     this.debugOverlay.update();

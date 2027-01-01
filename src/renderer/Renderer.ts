@@ -35,6 +35,7 @@ import type { World } from "../core/world/World";
 import { Frustum } from "./Frustum";
 import { TEXTURE_LAYERS } from "../core/world/BlockRegistry";
 import { SelectionPass } from "./passes/SelectionPass";
+import type { Camera } from "../core/camera/Camera";
 
 export class Renderer {
   private graph: RenderGraph;
@@ -69,14 +70,16 @@ export class Renderer {
     private format: GPUTextureFormat,
     private world: World,
     private player: Player,
+    private camera: Camera,
     private aside: Aside,
   ) {
     this.world = world;
+    this.player = player;
+    this.camera = camera;
+    this.aside = aside;
 
     this.graph = new RenderGraph(device, 1, 1);
-    this.player = player;
     this.textures = new Textures(device);
-    this.aside = aside;
 
     this.geometryPass = new GeometryPass();
     this.shadowPass = new ShadowPass();
@@ -132,6 +135,10 @@ export class Renderer {
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;
+
+    // Had to use this.width and height CUZ STUPID INTELLIGENCE TELLING ME, OH YOU GOT WIDTH HEIGHT NEVER USED.. YES WHAT WILL YOU DO?? DRY ABOUT IT???
+    this.camera.setAspect(this.width, this.height);
+
     this.geometryPass.onResize(width, height);
     this.shadowPass.onResize(width, height);
     this.wireframePass.onResize(width, height);
@@ -441,14 +448,10 @@ export class Renderer {
   }
 
   private buildFrameBuffer(): void {
-    const viewMatrix = this.player.getCameraMatrix();
-
-    const projectionMatrix = mat4.perspective(
-      (90 * Math.PI) / 180,
-      this.width / this.height,
-      0.1,
-      1000,
-    );
+    const viewMatrix = this.camera.viewMatrix;
+    const projectionMatrix = this.camera.projectionMatrix;
+    const viewProjMatrix = this.camera.viewProjMatrix;
+    const invViewProjMatrix = this.camera.invViewProjMatrix;
 
     const frameData = new Float32Array(32);
     frameData.set(viewMatrix, 0);
@@ -465,11 +468,8 @@ export class Renderer {
       renderSettings.shadowHalfExtent * 2, // depthHalfExtent: 256x256 world units in depth
     );
 
-    const viewProj = mat4.multiply(projectionMatrix, viewMatrix);
-    const invViewProj = mat4.invert(viewProj);
-
     this.lightingPass.setUniforms({
-      invViewProj,
+      invViewProj: invViewProjMatrix,
       lightViewProj,
       cameraPosition: this.player.PlayerSnap.position,
       sunDir,
@@ -498,13 +498,13 @@ export class Renderer {
     });
 
     if (!renderSettings.freezeFrustum) {
-      this.cameraFrustum.setFromViewProj(viewProj);
+      this.cameraFrustum.setFromViewProj(viewProjMatrix);
       if (this.frustumFrozen) {
         this.wireframePass.setFrozenFrustum(null);
         this.frustumFrozen = false;
       }
     } else if (!this.frustumFrozen) {
-      const corners = this.cameraFrustum.extractCorners(invViewProj);
+      const corners = this.cameraFrustum.extractCorners(invViewProjMatrix);
       this.wireframePass.setFrozenFrustum(corners);
       this.frustumFrozen = true;
     }

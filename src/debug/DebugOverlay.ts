@@ -1,9 +1,10 @@
 import { FrameStats } from "./stats/FrameStats";
 import { Logger } from "./Logger";
-import { globalBus, type Unsubscribe } from "../core/events/EventBus";
+import { type Unsubscribe } from "../core/events/EventBus";
 import { FolderApi, Pane } from "tweakpane";
 import * as EssentialsPlugin from "@tweakpane/plugin-essentials";
 import type { BindingApi } from "@tweakpane/core";
+import type { InputContext } from "../core/input/InputRouter";
 
 type TimeUnit = "ns" | "us" | "ms" | "s";
 
@@ -21,12 +22,15 @@ export class DebugOverlay {
   private pane: Pane;
   private visible = true;
 
+  private lastUpdateMs = 0;
+
   private gpuPassFolder!: FolderApi;
   private readonly gpuPassState: Record<string, string> = {};
   private readonly gpuPassBinding = new Map<string, BindingApi>();
 
   private plugins: Array<() => void> = [];
 
+  private readonly debugInput: InputContext;
   private unsubs: Unsubscribe[] = [];
 
   private readonly graphs = {
@@ -48,7 +52,11 @@ export class DebugOverlay {
     jsHeap: "0.0 MB",
   };
 
-  constructor(parentElement: HTMLElement | null = null) {
+  constructor(
+    parentElement: HTMLElement | null = null,
+    debugInput: InputContext,
+  ) {
+    this.debugInput = debugInput;
     this.container = document.createElement("div");
     this.container.style.position = "absolute";
     this.container.style.top = "10px";
@@ -164,9 +172,7 @@ export class DebugOverlay {
     });
 
     this.unsubs.push(
-      globalBus.on("input:keyDown", (code, repeat) => {
-        if (!repeat && code == "F3") this.toggle();
-      }),
+      this.debugInput.onPressed("toggleDebug", () => this.toggle()),
     );
 
     Logger.info("DebugOverlay: initialized");
@@ -195,6 +201,10 @@ export class DebugOverlay {
 
   update(): void {
     if (!this.visible) return;
+    const now = performance.now();
+    if (now - this.lastUpdateMs < DEBUG_OVERLAY_UPDATE_INTERVAL) return;
+    this.lastUpdateMs = now;
+
     // === Frame Snapshot ===
     const frameSnap = FrameStats.snapshot();
     const smooth = frameSnap.smooth;
