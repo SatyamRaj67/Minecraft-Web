@@ -9,7 +9,7 @@ import { BinaryGreedyMesher } from "../mesher/BinaryGreedyMesher";
 import { GreedyMesher } from "../mesher/GreedyMesher";
 import type { MeshableChunk, Mesher } from "../mesher/Mesher";
 import { NaiveMesher } from "../mesher/NaiveMesher";
-import { TerrainGenerator } from "../TerrainGenerator";
+import { TerrainGenerator } from "../gen/TerrainGenerator";
 import {
   ChunkSampler,
   PADDED_AREA,

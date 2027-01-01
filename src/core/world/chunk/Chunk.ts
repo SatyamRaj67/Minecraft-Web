@@ -7,7 +7,6 @@ import {
 } from "../../../gpu/gpuLimits";
 import type { MeshData } from "../mesher/Mesher";
 
-export type BlockId = (typeof Block)[keyof typeof Block];
 export const Block = {
   Air: 0,
   Deepslate: 1,
@@ -15,7 +14,13 @@ export const Block = {
   Dirt: 3,
   Grass: 4,
   Snow: 5,
+  Sand: 6,
+  Water: 7,
+  OakLog: 8,
+  OakLeaves: 9,
 } as const;
+export type BlockId = (typeof Block)[keyof typeof Block];
+export const BLOCK_COUNT = Object.keys(Block).length;
 
 export const ChunkState = {
   Empty: 0,
@@ -78,7 +83,9 @@ export class Chunk {
 
   /** Clears the grid back to Air without allocating new memory. */
   clear(): void {
-    this.blocks.fill(Block.Air);
+    if (this.blocks !== EMPTY_BLOCKS) {
+      this.blocks.fill(Block.Air);
+    }
     this.solidCount = 0;
   }
 
@@ -188,6 +195,12 @@ export class Chunk {
    */
   fillLayer(y: number, block: BlockId): void {
     if (y < 0 || y >= CHUNK_SIZE_Y) return;
+    if (block === Block.Air && this.blocks === EMPTY_BLOCKS) return;
+
+    if (this.blocks === EMPTY_BLOCKS) {
+      this.blocks = new Uint8Array(CHUNK_VOLUME);
+    }
+
     this.blocks.fill(block, y * CHUNK_AREA, (y + 1) * CHUNK_AREA);
     this.recountSolid();
   }

@@ -173,6 +173,7 @@ export class Engine {
     this.inputRouter.dispatch();
     this.player.update(dt);
     this.physics.step(this.player, dt);
+    this.player.syncCamera(dt);
     this.debugOverlay.update();
     if (!renderSettings.freezeFrustum) {
       this.world.update(this.player.position);
